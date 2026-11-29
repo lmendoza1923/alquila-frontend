@@ -147,28 +147,34 @@ function Navbar({ isMobile, mobileMenuOpen, setMobileMenuOpen }) {
   const { config } = useConfig();
   const location = useLocation();
   const [nuevosClientes, setNuevosClientes] = useState(0);
+  const [alertasDespacho, setAlertasDespacho] = useState(0);
 
-  const cargarNuevosClientes = useCallback(() => {
+  const cargarAlertasAdmin = useCallback(() => {
     if (user?.rol === 'admin') {
       api.get('/clientes/nuevos-count')
         .then(res => setNuevosClientes(res.data?.nuevos_formulario || 0))
+        .catch(() => {});
+      api.get('/despacho/alertas-count')
+        .then(res => setAlertasDespacho(res.data?.total_alertas || 0))
         .catch(() => {});
     }
   }, [user]);
 
   useEffect(() => {
-    cargarNuevosClientes();
-  }, [cargarNuevosClientes, location.pathname, location.search]);
+    cargarAlertasAdmin();
+  }, [cargarAlertasAdmin, location.pathname, location.search]);
 
   useEffect(() => {
-    const handleUpdate = () => cargarNuevosClientes();
+    const handleUpdate = () => cargarAlertasAdmin();
     window.addEventListener('clientes-nuevos-updated', handleUpdate);
+    window.addEventListener('despacho-alertas-updated', handleUpdate);
     window.addEventListener('focus', handleUpdate);
     return () => {
       window.removeEventListener('clientes-nuevos-updated', handleUpdate);
+      window.removeEventListener('despacho-alertas-updated', handleUpdate);
       window.removeEventListener('focus', handleUpdate);
     };
-  }, [cargarNuevosClientes]);
+  }, [cargarAlertasAdmin]);
 
   useEffect(() => {
     if (isMobile) {
@@ -236,14 +242,37 @@ function Navbar({ isMobile, mobileMenuOpen, setMobileMenuOpen }) {
             <span>Reservas</span>
           </Link>
 
+          <Link to="/admin?tab=despacho" style={linkStyle(isActive('/admin', 'despacho'), true)} onClick={() => isMobile && setMobileMenuOpen(false)}>
+            <NavIcon name="truck" color={isActive('/admin', 'despacho') ? '#818cf8' : '#94a3b8'} />
+            <span>Despacho</span>
+            {alertasDespacho > 0 && (
+              <span
+                title={`${alertasDespacho} reserva(s) con faltantes reportados`}
+                style={{
+                  marginLeft: 'auto',
+                  background: '#ef4444',
+                  color: '#fff',
+                  borderRadius: 999,
+                  fontSize: 10,
+                  padding: '2px 8px',
+                  fontWeight: 700,
+                  letterSpacing: '0.02em',
+                  boxShadow: '0 2px 8px rgba(239, 68, 68, 0.45)'
+                }}
+              >
+                {alertasDespacho}
+              </span>
+            )}
+          </Link>
+
           <Link to="/admin?tab=entregas" style={linkStyle(isActive('/admin', 'entregas'), true)} onClick={() => isMobile && setMobileMenuOpen(false)}>
-            <NavIcon name="truck" color={isActive('/admin', 'entregas') ? '#818cf8' : '#94a3b8'} />
-            <span>Entregas</span>
+            <NavIcon name="cube" color={isActive('/admin', 'entregas') ? '#818cf8' : '#94a3b8'} />
+            <span>Bodega / Contratos</span>
           </Link>
 
           <Link to="/despacho" style={linkStyle(isActive('/despacho'))} onClick={() => isMobile && setMobileMenuOpen(false)}>
             <NavIcon name="truck" color={isActive('/despacho') ? '#818cf8' : '#94a3b8'} />
-            <span>App Despacho</span>
+            <span>App Despacho (Chofer)</span>
           </Link>
 
           <Link to="/admin?tab=clientes" style={linkStyle(isActive('/admin', 'clientes'), true)} onClick={() => isMobile && setMobileMenuOpen(false)}>
@@ -697,6 +726,7 @@ function AppContent() {
           <Route path="/login" element={<Login />} />
           <Route path="/mis-reservas" element={<ProtectedRoute><MisReservas /></ProtectedRoute>} />
           <Route path="/admin" element={<AdminRoute><AdminPanel /></AdminRoute>} />
+          <Route path="/despacho-admin" element={<AdminRoute><Navigate to="/admin?tab=despacho" replace /></AdminRoute>} />
           <Route path="/entregas" element={<AdminRoute><Navigate to="/admin?tab=entregas" replace /></AdminRoute>} />
           <Route path="/clientes" element={<AdminRoute><Navigate to="/admin?tab=clientes" replace /></AdminRoute>} />
           <Route path="/sucursales" element={<AdminRoute><Navigate to="/admin?tab=sucursales" replace /></AdminRoute>} />

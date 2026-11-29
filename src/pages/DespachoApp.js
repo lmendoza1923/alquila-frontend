@@ -191,9 +191,9 @@ export default function DespachoApp() {
     }
   };
 
-  // Filtrado de reservas según pestaña
+  // Filtrado de reservas según pestaña y ordenamiento cronológico por hora_entrega
   const reservasFiltradas = useMemo(() => {
-    return entregas.filter(r => {
+    const list = entregas.filter(r => {
       const estado = r.estado_despacho || 'pendiente';
       if (tabFiltro === 'todas') return true;
       if (tabFiltro === 'pendientes') return estado === 'pendiente';
@@ -202,6 +202,17 @@ export default function DespachoApp() {
       if (tabFiltro === 'retiradas') return estado === 'retirado' || estado === 'retirado_con_faltantes';
       return true;
     });
+
+    list.sort((a, b) => {
+      if (a.hora_entrega && b.hora_entrega) {
+        return a.hora_entrega.localeCompare(b.hora_entrega);
+      }
+      if (a.hora_entrega) return -1;
+      if (b.hora_entrega) return 1;
+      return 0;
+    });
+
+    return list;
   }, [entregas, tabFiltro]);
 
   // Contadores por estado
@@ -524,6 +535,24 @@ export default function DespachoApp() {
                         <h2 style={{ margin: '3px 0 0 0', fontSize: '1.05rem', fontWeight: 800, color: '#1e293b' }}>
                           {r.nombre_cliente} {r.alias_cliente ? `(${r.alias_cliente})` : ''}
                         </h2>
+                        {r.hora_entrega && (
+                          <div style={{
+                            marginTop: 4,
+                            display: 'inline-flex',
+                            alignItems: 'center',
+                            gap: 5,
+                            background: '#eff6ff',
+                            color: '#1d4ed8',
+                            border: '1px solid #bfdbfe',
+                            borderRadius: 6,
+                            padding: '2px 7px',
+                            fontSize: 11.5,
+                            fontWeight: 800
+                          }}>
+                            <span>⏰ Entrega:</span>
+                            <span>{r.hora_entrega}</span>
+                          </div>
+                        )}
                       </div>
 
                       {/* Badge de Estado del Despacho */}

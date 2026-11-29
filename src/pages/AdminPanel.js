@@ -7,6 +7,7 @@ import { useConfig, DEFAULT_CONFIG, DEFAULT_WHATSAPP_CONTRATO, normalizarMetodos
 import ClientesAdmin from './ClientesAdmin';
 import SucursalesAdmin from './SucursalesAdmin';
 import EntregasAdmin from './EntregasAdmin';
+import DespachoAdmin from './DespachoAdmin';
 
 const estadoColor = { pendiente: '#f59e0b', confirmada: '#3b82f6', activa: '#22c55e', completada: '#6b7280', cancelada: '#ef4444' };
 
@@ -1522,10 +1523,14 @@ export default function AdminPanel() {
   }, [tab, tipoReporte, mesReporte, anioReporte, fechaInicioReporte, fechaFinReporte]);
 
   const [nuevosClientesForm, setNuevosClientesForm] = useState(0);
+  const [alertasDespachoCount, setAlertasDespachoCount] = useState(0);
 
   const cargarNuevosClientesCount = () => {
     api.get('/clientes/nuevos-count')
       .then(r => setNuevosClientesForm(r.data?.nuevos_formulario || 0))
+      .catch(() => {});
+    api.get('/despacho/alertas-count')
+      .then(r => setAlertasDespachoCount(r.data?.total_alertas || 0))
       .catch(() => {});
   };
 
@@ -2518,7 +2523,8 @@ export default function AdminPanel() {
         {[
           { id: 'dashboard', label: 'Resumen', icon: '📊' },
           { id: 'reservas', label: 'Reservas', icon: '📋' },
-          { id: 'entregas', label: 'Entregas', icon: '🚚' },
+          { id: 'despacho', label: 'Despacho', icon: '🚚', badge: alertasDespachoCount },
+          { id: 'entregas', label: 'Bodega', icon: '📦' },
           { id: 'clientes', label: 'Clientes', icon: '👥', badge: nuevosClientesForm },
           { id: 'sucursales', label: 'Sucursales', icon: '🏢' },
           { id: 'mobiliario', label: 'Mobiliario', icon: '🪑' },
@@ -3882,6 +3888,18 @@ export default function AdminPanel() {
           </div>
         );
       })()}
+
+      {/* ── Despacho (Monitoreo de Procesos, Asignación de Repartidores y Horas de Entrega) ── */}
+      {tab === 'despacho' && (
+        <DespachoAdmin
+          isMobile={isMobile}
+          onAbrirEditarReserva={abrirEditarReserva}
+          onRefresh={() => {
+            api.get('/reservas').then(r => setReservas(r.data)).catch(() => {});
+            cargarAlertasDespachoCount();
+          }}
+        />
+      )}
 
       {/* ── Entregas (Control de Carga y Despacho) ── */}
       {tab === 'entregas' && (
