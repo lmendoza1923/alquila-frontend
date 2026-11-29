@@ -29,6 +29,7 @@ export default function DespachoApp() {
   const [itemsChecklist, setItemsChecklist] = useState([]);
   const [observaciones, setObservaciones] = useState('');
   const [enviandoPaso, setEnviandoPaso] = useState(false);
+  const [intentosConfirmarRetiro, setIntentosConfirmarRetiro] = useState(0);
 
   // Modal de Historial
   const [modalHistorial, setModalHistorial] = useState(null);
@@ -106,6 +107,7 @@ export default function DespachoApp() {
     const list = prepararChecklistReserva(reserva, tipoProceso);
     setItemsChecklist(list);
     setObservaciones('');
+    setIntentosConfirmarRetiro(0);
     setModalChecklist({ reserva, tipo_proceso: tipoProceso });
   };
 
@@ -138,9 +140,27 @@ export default function DespachoApp() {
       }
     }
 
-    // Para RETIRO: Si faltan piezas por devolver, calcular los faltantes
+    // Para RETIRO: Si faltan piezas por devolver, llevar conteo de advertencias
     let faltantesList = [];
     if (tipo_proceso === 'retiro' && sinGancho.length > 0) {
+      if (intentosConfirmarRetiro === 0) {
+        // PRIMER INTENTO: Solo advertir y volver al checklist sin terminar la confirmación
+        const nombresFaltantes = sinGancho.map(it => `• ${it.nombre} (${it.cantidad})`).join('\n');
+        alert(
+          `⚠️ ADVERTENCIA DE RETIRO:\n\nSe detectaron ${sinGancho.length} artículos sin gancho:\n\n${nombresFaltantes}\n\n` +
+          `Por favor verifica si el mobiliario realmente falta o si olvidaste marcarlo en el checklist.\n\n` +
+          `Al presionar Aceptar volverás a la pantalla del checklist para revisar.\n\n` +
+          `Si después de verificar confirmas que el mobiliario en efecto NO está, presiona nuevamente el botón de 'Confirmar Retiro' para registrarlo.`
+        );
+        setIntentosConfirmarRetiro(1);
+        toast('⚠️ Revisa el checklist. Si el mobiliario realmente no está, vuelve a presionar Confirmar.', {
+          icon: '⚠️',
+          duration: 6000
+        });
+        return; // Volver a la pantalla del checklist y NO terminar la confirmación
+      }
+
+      // SEGUNDO INTENTO: Ya se le dio la advertencia previa. Si vuelve a presionar, es porque revisó y en efecto no está
       faltantesList = sinGancho.map(it => ({
         id: it.id,
         nombre: it.nombre,
@@ -148,16 +168,6 @@ export default function DespachoApp() {
         cantidad_recibida: 0,
         faltante: it.cantidad
       }));
-
-      const confirmarFaltante = window.confirm(
-        `⚠️ ALERTA DE FALTANTES EN RETIRO:\n\nSe detectaron ${sinGancho.length} artículos sin gancho (no devueltos o faltantes):\n\n` +
-        sinGancho.map(it => `• ${it.nombre} (${it.cantidad})`).join('\n') +
-        `\n\n¿Deseas registrar este retiro con REPORTE DE PÉRDIDA/FALTANTE en el sistema?`
-      );
-
-      if (!confirmarFaltante) {
-        return;
-      }
     }
 
     try {
@@ -171,6 +181,7 @@ export default function DespachoApp() {
 
       toast.success(`✅ Paso de ${tipo_proceso.toUpperCase()} registrado exitosamente`);
       setModalChecklist(null);
+      setIntentosConfirmarRetiro(0);
       cargarEntregas();
     } catch (err) {
       console.error('Error al guardar paso:', err);
@@ -836,7 +847,7 @@ export default function DespachoApp() {
                   {modalChecklist.tipo_proceso === 'retiro' && '🔄 Paso 3 de 3: Retiro y Devolución'}
                 </span>
                 <button
-                  onClick={() => setModalChecklist(null)}
+                  onClick={() => { setModalChecklist(null); setIntentosConfirmarRetiro(0); }}
                   style={{ background: 'transparent', border: 'none', color: '#ffffff', fontSize: 18, cursor: 'pointer', fontWeight: 800 }}
                 >
                   ✕
@@ -891,6 +902,26 @@ export default function DespachoApp() {
                 </button>
               </div>
             </div>
+
+            {/* Banner de Advertencia cuando se intentó confirmar con faltantes (Intento 1 registrado) */}
+            {modalChecklist.tipo_proceso === 'retiro' && intentosConfirmarRetiro > 0 && itemsChecklist.some(it => !it.verificado) && (
+              <div style={{
+                background: '#fffbeb',
+                borderBottom: '2px solid #f59e0b',
+                padding: '10px 14px',
+                fontSize: 12.5,
+                color: '#92400e',
+                fontWeight: 600,
+                display: 'flex',
+                alignItems: 'center',
+                gap: 10
+              }}>
+                <span style={{ fontSize: 20 }}>⚠️</span>
+                <div style={{ flex: 1, lineHeight: 1.4 }}>
+                  <strong>Advertencia registrada (Intento 1):</strong> Quedan artículos sin gancho. Si ya verificaste y confirmas que el mobiliario <u>en efecto NO está</u>, presiona nuevamente el botón de abajo para confirmar definitivamente con reporte de faltantes.
+                </div>
+              </div>
+            )}
 
             {/* Lista con scroll de artículos */}
             <div style={{ padding: '1rem', overflowY: 'auto', flex: 1, display: 'flex', flexDirection: 'column', gap: 8 }}>
@@ -981,7 +1012,7 @@ export default function DespachoApp() {
             <div style={{ padding: '12px 16px', background: '#f8fafc', borderTop: '1px solid #e2e8f0', display: 'flex', gap: 10 }}>
               <button
                 type="button"
-                onClick={() => setModalChecklist(null)}
+                onClick={() => { setModalChecklist(null); setIntentosConfirmarRetiro(0); }}
                 style={{
                   flex: 1,
                   padding: '12px',
@@ -1009,15 +1040,21 @@ export default function DespachoApp() {
                     ? '#d97706'
                     : modalChecklist.tipo_proceso === 'entrega'
                       ? '#0284c7'
-                      : '#059669',
+                      : (modalChecklist.tipo_proceso === 'retiro' && intentosConfirmarRetiro > 0 && itemsChecklist.some(it => !it.verificado))
+                        ? '#dc2626'
+                        : '#059669',
                   color: '#ffffff',
                   fontWeight: 800,
-                  fontSize: 13.5,
+                  fontSize: 13,
                   cursor: enviandoPaso ? 'not-allowed' : 'pointer',
                   boxShadow: '0 4px 10px rgba(0,0,0,0.15)'
                 }}
               >
-                {enviandoPaso ? 'Guardando...' : `Confirmar ${modalChecklist.tipo_proceso.toUpperCase()}`}
+                {enviandoPaso 
+                  ? 'Guardando...' 
+                  : (modalChecklist.tipo_proceso === 'retiro' && intentosConfirmarRetiro > 0 && itemsChecklist.some(it => !it.verificado))
+                    ? '⚠️ Confirmar con Faltantes (2do intento)'
+                    : `Confirmar ${modalChecklist.tipo_proceso.toUpperCase()}`}
               </button>
             </div>
           </div>
