@@ -539,7 +539,9 @@ export default function ContratoPublico() {
                         ${parseFloat(i.subtotal || 0).toFixed(2)}
                       </td>
                     </tr>
-                    {i.combo_id && Array.isArray(i.componentes) && i.componentes.map((ci, cIdx) => (
+                    {i.combo_id && Array.isArray(i.componentes) && [...i.componentes]
+                      .sort((a, b) => (a.nombre || a.mueble_nombre || '').localeCompare(b.nombre || b.mueble_nombre || '', 'es', { sensitivity: 'base' }))
+                      .map((ci, cIdx) => (
                       <tr key={`${idx}-c-${cIdx}`} style={{ fontSize: isMobile ? 11 : 10.5, color: '#475569', background: '#f8fafc' }}>
                         <td style={{ padding: '4px 2px', textAlign: 'center', border: '1px solid #e2e8f0' }}></td>
                         <td style={{ padding: '4px 4px', textAlign: 'center', border: '1px solid #e2e8f0', fontWeight: 600 }}>{ci.cantidad * i.cantidad}</td>

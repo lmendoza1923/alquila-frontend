@@ -812,13 +812,24 @@ export default function DespachoAdmin({ isMobile, onAbrirEditarReserva, onRefres
                             marginTop: 6,
                             border: '1px solid #e2e8f0',
                             fontSize: 12,
-                            maxHeight: 160,
+                            maxHeight: 180,
                             overflowY: 'auto'
                           }}>
                             {(r.items || []).map((it, iIdx) => (
-                              <div key={iIdx} style={{ display: 'flex', justifyContent: 'space-between', padding: '3px 0', borderBottom: '1px solid #f1f5f9' }}>
-                                <span style={{ fontWeight: 600, color: '#334155' }}>• {it.nombre}</span>
-                                <span style={{ fontWeight: 800, color: '#4f46e5' }}>x{it.cantidad}</span>
+                              <div key={iIdx} style={{ padding: '3px 0', borderBottom: '1px solid #f1f5f9' }}>
+                                <div style={{ display: 'flex', justifyContent: 'space-between' }}>
+                                  <span style={{ fontWeight: 600, color: '#334155' }}>• {it.nombre}</span>
+                                  <span style={{ fontWeight: 800, color: '#4f46e5' }}>x{it.cantidad}</span>
+                                </div>
+                                {it.componentes && it.componentes.length > 0 && (
+                                  <div style={{ paddingLeft: 14, fontSize: 11, color: '#64748b' }}>
+                                    {[...it.componentes]
+                                      .sort((a, b) => (a.nombre || a.mueble_nombre || '').localeCompare(b.nombre || b.mueble_nombre || '', 'es', { sensitivity: 'base' }))
+                                      .map((cp, cpIdx) => (
+                                        <div key={cpIdx}>└─ {cp.cantidad * it.cantidad}x {cp.nombre || cp.mueble_nombre}</div>
+                                      ))}
+                                  </div>
+                                )}
                               </div>
                             ))}
                           </div>

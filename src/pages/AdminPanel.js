@@ -176,12 +176,13 @@ function generarContratoPDF(reserva, items, pagos, terminos, abono, todosLosComb
     </tr>`);
 
     if (i.combo_id && todosLosCombos) {
-      const componentesCombo = (i.componentes && i.componentes.length > 0)
-        ? i.componentes
+      const componentesCombo = ((i.componentes && i.componentes.length > 0)
+        ? [...i.componentes]
         : (() => {
             const comboObj = todosLosCombos.find(c => c.id === i.combo_id);
-            return comboObj ? comboObj.items : [];
-          })();
+            return comboObj ? [...(comboObj.items || [])] : [];
+          })()
+      ).sort((a, b) => (a.nombre || a.mueble_nombre || '').localeCompare(b.nombre || b.mueble_nombre || '', 'es', { sensitivity: 'base' }));
 
       componentesCombo.forEach(ci => {
         const compCant = ci.cantidad * i.cantidad;
@@ -542,12 +543,13 @@ function generarHojaEntregaPDF(reserva, items, todosLosCombos, configEmpresa, te
 
     // Si es un combo, agregar los componentes en filas individuales con check (sin enumerar)
     if (i.combo_id && todosLosCombos) {
-      const componentesCombo = (i.componentes && i.componentes.length > 0)
-        ? i.componentes
+      const componentesCombo = ((i.componentes && i.componentes.length > 0)
+        ? [...i.componentes]
         : (() => {
             const comboObj = todosLosCombos.find(c => c.id === i.combo_id);
-            return comboObj ? comboObj.items : [];
-          })();
+            return comboObj ? [...(comboObj.items || [])] : [];
+          })()
+      ).sort((a, b) => (a.nombre || a.mueble_nombre || '').localeCompare(b.nombre || b.mueble_nombre || '', 'es', { sensitivity: 'base' }));
 
       componentesCombo.forEach(ci => {
         const compCant = ci.cantidad * i.cantidad;

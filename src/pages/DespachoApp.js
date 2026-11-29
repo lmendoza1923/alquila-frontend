@@ -67,39 +67,72 @@ export default function DespachoApp() {
     cargarEntregas();
   }, [cargarEntregas]);
 
-  // Desglosar los items de una reserva para armar el checklist con cantidades individuales
+  // Detectar si un ítem es servicio adicional
+  const esServicio = (nombre) => {
+    const keywords = [
+      'servicio', 'transporte', 'flete', 'montaje', 'armado', 'instalacio', 
+      'envio', 'envío', 'cargo', 'adicional', 'limpieza', 'deposito', 
+      'depósito', 'garantia', 'garantía', 'decorac', 'viatico', 'viático'
+    ];
+    const n = (nombre || '').toLowerCase();
+    return keywords.some(k => n.includes(k));
+  };
+
+  // Desglosar los items de una reserva para armar el checklist:
+  // 1. Mobiliario ordenado alfabéticamente
+  // 2. Servicios adicionales colocados al final
   const prepararChecklistReserva = (reserva, tipoProceso) => {
     const rawItems = reserva.items || [];
-    const list = [];
+    const rawList = [];
 
     rawItems.forEach((it, index) => {
       // Si tiene componentes de combo desglosados
       if (it.componentes && it.componentes.length > 0) {
-        it.componentes.forEach((comp, cIdx) => {
-          list.push({
+        // Ordenar componentes del combo alfabéticamente
+        const sortedComps = [...it.componentes].sort((a, b) =>
+          (a.nombre || a.mueble_nombre || '').localeCompare(b.nombre || b.mueble_nombre || '', 'es', { sensitivity: 'base' })
+        );
+
+        sortedComps.forEach((comp, cIdx) => {
+          const nombreComp = comp.nombre || comp.mueble_nombre || 'Artículo de combo';
+          rawList.push({
             id: `comp-${it.combo_id}-${comp.mueble_id}-${cIdx}`,
             mueble_id: comp.mueble_id,
             combo_id: it.combo_id,
             combo_nombre: it.nombre || it.mueble,
-            nombre: comp.nombre || comp.mueble_nombre || 'Artículo de combo',
+            nombre: nombreComp,
             cantidad: (parseInt(comp.cantidad, 10) || 1) * (parseInt(it.cantidad, 10) || 1),
-            verificado: false
+            verificado: false,
+            es_servicio: esServicio(nombreComp)
           });
         });
       } else {
-        list.push({
+        const nombreItem = it.nombre || it.mueble || 'Artículo';
+        rawList.push({
           id: `item-${it.mueble_id || index}-${index}`,
           mueble_id: it.mueble_id,
           combo_id: it.combo_id,
           combo_nombre: null,
-          nombre: it.nombre || it.mueble || 'Artículo',
+          nombre: nombreItem,
           cantidad: parseInt(it.cantidad, 10) || 1,
-          verificado: false
+          verificado: false,
+          es_servicio: esServicio(nombreItem)
         });
       }
     });
 
-    return list;
+    // Separar mobiliario y servicios
+    const mobiliario = rawList.filter(item => !item.es_servicio);
+    const servicios = rawList.filter(item => item.es_servicio);
+
+    // Ordenar mobiliario alfabéticamente
+    mobiliario.sort((a, b) => a.nombre.localeCompare(b.nombre, 'es', { sensitivity: 'base' }));
+
+    // Ordenar servicios alfabéticamente
+    servicios.sort((a, b) => a.nombre.localeCompare(b.nombre, 'es', { sensitivity: 'base' }));
+
+    // Mobiliario primero en orden alfabético, servicios al final
+    return [...mobiliario, ...servicios];
   };
 
   // Abrir modal de checklist
@@ -994,6 +1027,11 @@ export default function DespachoApp() {
                     <div style={{ fontSize: 13.5, fontWeight: 700, color: it.verificado ? '#166534' : '#1e293b' }}>
                       {it.nombre}
                     </div>
+                    {it.es_servicio && (
+                      <div style={{ fontSize: 11, color: '#0284c7', fontWeight: 600 }}>
+                        🛠️ Servicio adicional
+                      </div>
+                    )}
                     {it.combo_nombre && (
                       <div style={{ fontSize: 11, color: '#64748b' }}>
                         Incluido en: {it.combo_nombre}

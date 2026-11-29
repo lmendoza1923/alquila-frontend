@@ -1531,11 +1531,13 @@ export default function EntregasAdmin({
                               {/* Componentes del combo desglosados */}
                               {isCombo && comps && (
                                 <div style={{ paddingLeft: 18, marginTop: 2, display: 'flex', flexDirection: 'column', gap: 2 }}>
-                                  {comps.map((cp, cpIdx) => (
-                                    <div key={cpIdx} style={{ fontSize: 10, color: '#64748b' }}>
-                                      └─ {cp.cantidad * it.cantidad}x {cp.nombre}
-                                    </div>
-                                  ))}
+                                  {[...comps]
+                                    .sort((a, b) => (a.nombre || a.mueble_nombre || '').localeCompare(b.nombre || b.mueble_nombre || '', 'es', { sensitivity: 'base' }))
+                                    .map((cp, cpIdx) => (
+                                      <div key={cpIdx} style={{ fontSize: 10, color: '#64748b' }}>
+                                        └─ {cp.cantidad * it.cantidad}x {cp.nombre}
+                                      </div>
+                                    ))}
                                 </div>
                               )}
                             </div>
