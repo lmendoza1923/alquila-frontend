@@ -3898,7 +3898,7 @@ export default function AdminPanel() {
           onAbrirEditarReserva={abrirEditarReserva}
           onRefresh={() => {
             api.get('/reservas').then(r => setReservas(r.data)).catch(() => {});
-            cargarAlertasDespachoCount();
+            window.dispatchEvent(new Event('despacho-alertas-updated'));
           }}
         />
       )}

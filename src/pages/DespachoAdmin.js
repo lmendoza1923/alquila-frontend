@@ -71,10 +71,18 @@ export default function DespachoAdmin({ isMobile, onAbrirEditarReserva, onRefres
       const payload = { [campo]: valor };
       await api.put(`/despacho/reserva/${reservaId}/asignar`, payload);
       
-      // Actualizar localmente de inmediato para máxima fluidez
+      // Actualizar localmente de inmediato para máxima fluidez (incluyendo el nombre del chofer)
+      const repObj = repartidores.find(x => x.id === valor);
       setEntregas(prev => prev.map(r => {
         if (r.id !== reservaId) return r;
-        return { ...r, [campo]: valor };
+        const actualizado = { ...r, [campo]: valor };
+        if (campo === 'repartidor_entrega_id') {
+          actualizado.repartidor_entrega_nombre = repObj ? (repObj.nombre || repObj.usuario) : null;
+        }
+        if (campo === 'repartidor_retiro_id') {
+          actualizado.repartidor_retiro_nombre = repObj ? (repObj.nombre || repObj.usuario) : null;
+        }
+        return actualizado;
       }));
 
       toast.success(
@@ -82,7 +90,17 @@ export default function DespachoAdmin({ isMobile, onAbrirEditarReserva, onRefres
         campo === 'hora_retiro' ? `Hora de retiro actualizada: ${valor || 'Sin hora'}` :
         'Repartidor asignado correctamente'
       );
-      if (onRefresh) onRefresh();
+
+      // Disparar evento para actualizar punto rojo y badges de forma segura
+      window.dispatchEvent(new Event('despacho-alertas-updated'));
+
+      if (typeof onRefresh === 'function') {
+        try {
+          onRefresh();
+        } catch (errRef) {
+          console.warn('onRefresh warning:', errRef);
+        }
+      }
     } catch (e) {
       console.error('Error al actualizar asignación:', e);
       toast.error(e.response?.data?.error || 'Error al guardar asignación');
