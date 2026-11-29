@@ -148,12 +148,6 @@ function Navbar({ isMobile, mobileMenuOpen, setMobileMenuOpen }) {
   const location = useLocation();
   const [nuevosClientes, setNuevosClientes] = useState(0);
 
-  // Si estamos en la app de despacho o si es un usuario repartidor, no mostrar la barra tradicional para dejar la app limpia
-  const esRutaDespacho = location.pathname.startsWith('/despacho') || location.pathname.startsWith('/repartidor') || user?.rol === 'repartidor';
-  if (esRutaDespacho) {
-    return null;
-  }
-
   const cargarNuevosClientes = useCallback(() => {
     if (user?.rol === 'admin') {
       api.get('/clientes/nuevos-count')
@@ -183,7 +177,8 @@ function Navbar({ isMobile, mobileMenuOpen, setMobileMenuOpen }) {
   }, [location, isMobile, setMobileMenuOpen]);
 
   const esRutaPublica = location.pathname.startsWith('/formulario-cliente') || location.pathname.startsWith('/registro-cliente') || location.pathname.startsWith('/contrato/');
-  if (!user || esRutaPublica) return null;
+  const esRutaDespacho = location.pathname.startsWith('/despacho') || location.pathname.startsWith('/repartidor') || user?.rol === 'repartidor';
+  if (!user || esRutaPublica || esRutaDespacho) return null;
 
   const isActive = (path, tabName) => {
     if (path === '/admin') {
