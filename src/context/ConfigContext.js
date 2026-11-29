@@ -66,7 +66,10 @@ export const DEFAULT_CONFIG = {
   metodos_pago: [],
   sitio_web: '',
   moneda_simbolo: '$',
-  mensaje_whatsapp_contrato: DEFAULT_WHATSAPP_CONTRATO
+  mensaje_whatsapp_contrato: DEFAULT_WHATSAPP_CONTRATO,
+  repartidor_permite_llamar: true,
+  repartidor_permite_whatsapp: true,
+  repartidor_permite_maps: true
 };
 
 const ConfigContext = createContext();

@@ -306,65 +306,86 @@ export default function DespachoApp() {
             </span>
           </div>
 
-          {/* Selector de Fecha */}
-          <div style={{ marginTop: 10, display: 'flex', gap: 6, alignItems: 'center' }}>
-            <button
-              onClick={() => {
-                const hoy = formatYYYYMMDD(new Date());
-                setFechaFiltro(hoy);
-              }}
-              style={{
-                padding: '6px 10px',
-                borderRadius: 6,
-                border: 'none',
-                background: fechaFiltro === formatYYYYMMDD(new Date()) ? '#0284c7' : 'rgba(255,255,255,0.12)',
-                color: '#fff',
-                fontSize: 12,
-                fontWeight: 700,
-                cursor: 'pointer'
-              }}
-            >
-              📅 Hoy
-            </button>
-            <button
-              onClick={() => {
-                const manana = new Date();
-                manana.setDate(manana.getDate() + 1);
-                setFechaFiltro(formatYYYYMMDD(manana));
-              }}
-              style={{
-                padding: '6px 10px',
-                borderRadius: 6,
-                border: 'none',
-                background: (() => {
-                  const m = new Date();
-                  m.setDate(m.getDate() + 1);
-                  return fechaFiltro === formatYYYYMMDD(m) ? '#0284c7' : 'rgba(255,255,255,0.12)';
-                })(),
-                color: '#fff',
-                fontSize: 12,
-                fontWeight: 700,
-                cursor: 'pointer'
-              }}
-            >
-              Mañana
-            </button>
-            <input
-              type="date"
-              value={fechaFiltro}
-              onChange={(e) => setFechaFiltro(e.target.value)}
-              style={{
-                flex: 1,
-                padding: '5px 8px',
-                borderRadius: 6,
-                border: '1px solid rgba(255,255,255,0.2)',
-                background: 'rgba(255,255,255,0.1)',
-                color: '#ffffff',
-                fontSize: 12,
-                fontWeight: 600
-              }}
-            />
-          </div>
+          {/* Selector de Fecha (solo para Admin; para Repartidor se fija exclusivamente en HOY) */}
+          {!esAdmin ? (
+            <div style={{
+              marginTop: 10,
+              background: 'rgba(255,255,255,0.12)',
+              borderRadius: 8,
+              padding: '8px 12px',
+              display: 'flex',
+              alignItems: 'center',
+              justifyContent: 'space-between',
+              fontSize: 12.5,
+              fontWeight: 700,
+              color: '#ffffff',
+              border: '1px solid rgba(255,255,255,0.18)'
+            }}>
+              <span>📅 Despachos de Hoy:</span>
+              <span style={{ color: '#38bdf8' }}>
+                {new Date().toLocaleDateString('es-PA', { weekday: 'short', day: 'numeric', month: 'short', year: 'numeric' })}
+              </span>
+            </div>
+          ) : (
+            <div style={{ marginTop: 10, display: 'flex', gap: 6, alignItems: 'center' }}>
+              <button
+                onClick={() => {
+                  const hoy = formatYYYYMMDD(new Date());
+                  setFechaFiltro(hoy);
+                }}
+                style={{
+                  padding: '6px 10px',
+                  borderRadius: 6,
+                  border: 'none',
+                  background: fechaFiltro === formatYYYYMMDD(new Date()) ? '#0284c7' : 'rgba(255,255,255,0.12)',
+                  color: '#fff',
+                  fontSize: 12,
+                  fontWeight: 700,
+                  cursor: 'pointer'
+                }}
+              >
+                📅 Hoy
+              </button>
+              <button
+                onClick={() => {
+                  const manana = new Date();
+                  manana.setDate(manana.getDate() + 1);
+                  setFechaFiltro(formatYYYYMMDD(manana));
+                }}
+                style={{
+                  padding: '6px 10px',
+                  borderRadius: 6,
+                  border: 'none',
+                  background: (() => {
+                    const m = new Date();
+                    m.setDate(m.getDate() + 1);
+                    return fechaFiltro === formatYYYYMMDD(m) ? '#0284c7' : 'rgba(255,255,255,0.12)';
+                  })(),
+                  color: '#fff',
+                  fontSize: 12,
+                  fontWeight: 700,
+                  cursor: 'pointer'
+                }}
+              >
+                Mañana
+              </button>
+              <input
+                type="date"
+                value={fechaFiltro}
+                onChange={(e) => setFechaFiltro(e.target.value)}
+                style={{
+                  flex: 1,
+                  padding: '5px 8px',
+                  borderRadius: 6,
+                  border: '1px solid rgba(255,255,255,0.2)',
+                  background: 'rgba(255,255,255,0.1)',
+                  color: '#ffffff',
+                  fontSize: 12,
+                  fontWeight: 600
+                }}
+              />
+            </div>
+          )}
 
           {/* Filtro por Repartidor (solo visible para admin) */}
           {esAdmin && (
@@ -524,11 +545,50 @@ export default function DespachoApp() {
                       )}
                     </div>
 
-                    {/* Botones de Acción Inmediata (Llamada, WhatsApp, Maps) */}
-                    <div style={{ display: 'grid', gridTemplateColumns: 'repeat(3, 1fr)', gap: 6 }}>
-                      {telLimpio ? (
-                        <>
+                    {/* Fechas de Entrega y Retiro (Siempre al día siguiente) */}
+                    <div style={{
+                      background: '#f1f5f9',
+                      padding: '6px 10px',
+                      borderRadius: 8,
+                      fontSize: 11.5,
+                      color: '#334155',
+                      display: 'flex',
+                      flexWrap: 'wrap',
+                      alignItems: 'center',
+                      gap: 6
+                    }}>
+                      <span>🚚 Entrega: <strong>{r.fecha_inicio ? String(r.fecha_inicio).substring(0, 10) : ''}</strong></span>
+                      <span>•</span>
+                      <span>🔄 Retiro: <strong style={{ color: '#0369a1' }}>{r.fecha_retiro_programada || (() => {
+                        const f = r.fecha_fin || r.fecha_inicio;
+                        if (!f) return '';
+                        const d = new Date(typeof f === 'string' && f.length === 10 ? `${f}T12:00:00` : f);
+                        d.setDate(d.getDate() + 1);
+                        return formatYYYYMMDD(d);
+                      })()}</strong> <span style={{ fontSize: 10, color: '#64748b' }}>(al día siguiente)</span></span>
+                      {r.tarea_del_dia === 'retiro' && (
+                        <span style={{ marginLeft: 'auto', background: '#dcfce7', color: '#166534', padding: '2px 7px', borderRadius: 4, fontWeight: 700, fontSize: 10.5 }}>
+                          🎯 Retiro Hoy
+                        </span>
+                      )}
+                      {r.tarea_del_dia === 'entrega' && (
+                        <span style={{ marginLeft: 'auto', background: '#e0f2fe', color: '#0369a1', padding: '2px 7px', borderRadius: 4, fontWeight: 700, fontSize: 10.5 }}>
+                          🎯 Entrega Hoy
+                        </span>
+                      )}
+                    </div>
+
+                    {/* Botones de Acción Inmediata (Controlados por Configuración del Administrador) */}
+                    {(() => {
+                      const permiteLlamar = esAdmin || (config?.repartidor_permite_llamar !== false && config?.repartidor_permite_llamar !== 'false');
+                      const permiteWhatsApp = esAdmin || (config?.repartidor_permite_whatsapp !== false && config?.repartidor_permite_whatsapp !== 'false');
+                      const permiteMaps = esAdmin || (config?.repartidor_permite_maps !== false && config?.repartidor_permite_maps !== 'false');
+
+                      const botones = [];
+                      if (permiteLlamar && telLimpio) {
+                        botones.push(
                           <a
+                            key="tel"
                             href={`tel:${telLimpio}`}
                             style={{
                               padding: '8px 4px',
@@ -548,7 +608,13 @@ export default function DespachoApp() {
                           >
                             📞 Llamar
                           </a>
+                        );
+                      }
+
+                      if (permiteWhatsApp && telLimpio) {
+                        botones.push(
                           <a
+                            key="wa"
                             href={`https://wa.me/${telLimpio}`}
                             target="_blank"
                             rel="noopener noreferrer"
@@ -570,36 +636,45 @@ export default function DespachoApp() {
                           >
                             💬 WhatsApp
                           </a>
-                        </>
-                      ) : (
-                        <div style={{ gridColumn: 'span 2', textAlign: 'center', fontSize: 11, color: '#94a3b8', padding: 8 }}>
-                          Sin teléfono de contacto
-                        </div>
-                      )}
+                        );
+                      }
 
-                      <a
-                        href={`https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(`${r.direccion_entrega || ''} ${r.provincia || ''} Panama`)}`}
-                        target="_blank"
-                        rel="noopener noreferrer"
-                        style={{
-                          padding: '8px 4px',
-                          background: '#0284c7',
-                          border: 'none',
-                          borderRadius: 8,
-                          color: '#ffffff',
-                          textDecoration: 'none',
-                          fontSize: 12,
-                          fontWeight: 700,
-                          textAlign: 'center',
-                          display: 'flex',
-                          alignItems: 'center',
-                          justifyContent: 'center',
-                          gap: 4
-                        }}
-                      >
-                        📍 Maps
-                      </a>
-                    </div>
+                      if (permiteMaps) {
+                        botones.push(
+                          <a
+                            key="maps"
+                            href={`https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(`${r.direccion_entrega || ''} ${r.provincia || ''} Panama`)}`}
+                            target="_blank"
+                            rel="noopener noreferrer"
+                            style={{
+                              padding: '8px 4px',
+                              background: '#0284c7',
+                              border: 'none',
+                              borderRadius: 8,
+                              color: '#ffffff',
+                              textDecoration: 'none',
+                              fontSize: 12,
+                              fontWeight: 700,
+                              textAlign: 'center',
+                              display: 'flex',
+                              alignItems: 'center',
+                              justifyContent: 'center',
+                              gap: 4
+                            }}
+                          >
+                            📍 Maps
+                          </a>
+                        );
+                      }
+
+                      if (botones.length === 0) return null;
+
+                      return (
+                        <div style={{ display: 'grid', gridTemplateColumns: `repeat(${botones.length}, 1fr)`, gap: 6 }}>
+                          {botones}
+                        </div>
+                      );
+                    })()}
 
                     {/* Resumen de Artículos y Responsables Asignados */}
                     <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', fontSize: 11.5, color: '#475569', borderTop: '1px solid #f1f5f9', paddingTop: 8 }}>

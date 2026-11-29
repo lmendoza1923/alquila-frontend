@@ -1446,6 +1446,30 @@ export default function EntregasAdmin({
                       )}
                     </div>
 
+                    {/* Fechas de Entrega y Retiro Programado (Siempre al día siguiente) */}
+                    <div style={{
+                      background: '#f8fafc',
+                      padding: '6px 10px',
+                      borderRadius: 8,
+                      fontSize: 11,
+                      color: '#334155',
+                      border: '1px solid #edf2f7',
+                      display: 'flex',
+                      justifyContent: 'space-between',
+                      alignItems: 'center',
+                      flexWrap: 'wrap',
+                      gap: 4
+                    }}>
+                      <span>🚚 Entrega: <strong>{r.fecha_inicio ? String(r.fecha_inicio).substring(0, 10) : ''}</strong></span>
+                      <span>🔄 Retiro Programado: <strong style={{ color: '#0369a1' }}>{(() => {
+                        const f = r.fecha_fin || r.fecha_inicio;
+                        if (!f) return '';
+                        const d = new Date(typeof f === 'string' && f.length === 10 ? `${f}T12:00:00` : f);
+                        d.setDate(d.getDate() + 1);
+                        return formatYYYYMMDD(d);
+                      })()}</strong> <span style={{ fontSize: 9.5, color: '#64748b' }}>(al día siguiente)</span></span>
+                    </div>
+
                     {/* Saldo y Estado de Pago para el Chofer */}
                     <div style={{
                       padding: '8px 10px',
@@ -1878,6 +1902,70 @@ export default function EntregasAdmin({
                   </button>
                 </div>
               </form>
+
+              {/* Control de Permisos para Repartidores en la App Móvil */}
+              <div style={{ background: '#f0f9ff', border: '1px solid #bae6fd', borderRadius: 12, padding: '14px' }}>
+                <div style={{ fontSize: 13, fontWeight: 800, color: '#0369a1', marginBottom: 4, display: 'flex', alignItems: 'center', gap: 6 }}>
+                  <span>⚙️</span>
+                  <span>Control de Botones Visibles para los Repartidores en la App Móvil</span>
+                </div>
+                <p style={{ margin: '0 0 10px 0', fontSize: 11.5, color: '#0284c7' }}>
+                  Elige qué accesos rápidos permites que vean los repartidores en sus teléfonos al entregar o retirar:
+                </p>
+
+                <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(170px, 1fr))', gap: 8 }}>
+                  <label style={{ display: 'flex', alignItems: 'center', gap: 8, background: '#fff', padding: '8px 10px', borderRadius: 8, border: '1px solid #cbd5e1', cursor: 'pointer', fontSize: 12, fontWeight: 600 }}>
+                    <input
+                      type="checkbox"
+                      checked={config?.repartidor_permite_llamar !== false && config?.repartidor_permite_llamar !== 'false'}
+                      onChange={async (e) => {
+                        const val = e.target.checked;
+                        try {
+                          await api.put('/configuracion', { repartidor_permite_llamar: val });
+                          toast.success(val ? 'Botón Llamar activado para repartidores' : 'Botón Llamar ocultado para repartidores');
+                          if (onRefresh) onRefresh();
+                        } catch { toast.error('Error al guardar configuración'); }
+                      }}
+                      style={{ width: 16, height: 16, cursor: 'pointer' }}
+                    />
+                    <span>📞 Botón Llamar</span>
+                  </label>
+
+                  <label style={{ display: 'flex', alignItems: 'center', gap: 8, background: '#fff', padding: '8px 10px', borderRadius: 8, border: '1px solid #cbd5e1', cursor: 'pointer', fontSize: 12, fontWeight: 600 }}>
+                    <input
+                      type="checkbox"
+                      checked={config?.repartidor_permite_whatsapp !== false && config?.repartidor_permite_whatsapp !== 'false'}
+                      onChange={async (e) => {
+                        const val = e.target.checked;
+                        try {
+                          await api.put('/configuracion', { repartidor_permite_whatsapp: val });
+                          toast.success(val ? 'Botón WhatsApp activado para repartidores' : 'Botón WhatsApp ocultado para repartidores');
+                          if (onRefresh) onRefresh();
+                        } catch { toast.error('Error al guardar configuración'); }
+                      }}
+                      style={{ width: 16, height: 16, cursor: 'pointer' }}
+                    />
+                    <span>💬 Botón WhatsApp</span>
+                  </label>
+
+                  <label style={{ display: 'flex', alignItems: 'center', gap: 8, background: '#fff', padding: '8px 10px', borderRadius: 8, border: '1px solid #cbd5e1', cursor: 'pointer', fontSize: 12, fontWeight: 600 }}>
+                    <input
+                      type="checkbox"
+                      checked={config?.repartidor_permite_maps !== false && config?.repartidor_permite_maps !== 'false'}
+                      onChange={async (e) => {
+                        const val = e.target.checked;
+                        try {
+                          await api.put('/configuracion', { repartidor_permite_maps: val });
+                          toast.success(val ? 'Botón Maps activado para repartidores' : 'Botón Maps ocultado para repartidores');
+                          if (onRefresh) onRefresh();
+                        } catch { toast.error('Error al guardar configuración'); }
+                      }}
+                      style={{ width: 16, height: 16, cursor: 'pointer' }}
+                    />
+                    <span>📍 Botón Maps / Waze</span>
+                  </label>
+                </div>
+              </div>
 
               {/* Lista de Repartidores Registrados */}
               <div>

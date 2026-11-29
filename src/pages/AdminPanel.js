@@ -5523,6 +5523,57 @@ export default function AdminPanel() {
                 </div>
               </div>
 
+              {/* Sección: Configuración de la App Móvil de Despacho y Repartidores */}
+              <div style={{ background: '#fff', padding: '1.5rem', borderRadius: 12, border: '1px solid #e2e8f0', boxShadow: '0 2px 6px rgba(0,0,0,0.03)' }}>
+                <h3 style={{ margin: '0 0 6px 0', fontSize: '1.05rem', color: '#1a1a2e', display: 'flex', alignItems: 'center', gap: '8px' }}>
+                  📱 Opciones y Botones Rápidos para Repartidores en la App Móvil
+                </h3>
+                <p style={{ margin: '0 0 14px 0', color: '#64748b', fontSize: 13 }}>
+                  Controla qué accesos rápidos tienen permitidos los repartidores al abrir sus reservas asignadas desde el celular o web:
+                </p>
+
+                <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(240px, 1fr))', gap: '1rem' }}>
+                  <label style={{ display: 'flex', alignItems: 'flex-start', gap: 10, background: '#f8fafc', padding: '12px', borderRadius: 10, border: '1px solid #e2e8f0', cursor: 'pointer' }}>
+                    <input
+                      type="checkbox"
+                      checked={configForm.repartidor_permite_llamar !== false && configForm.repartidor_permite_llamar !== 'false'}
+                      onChange={e => setConfigForm({ ...configForm, repartidor_permite_llamar: e.target.checked })}
+                      style={{ width: 18, height: 18, marginTop: 2, cursor: 'pointer' }}
+                    />
+                    <div>
+                      <div style={{ fontSize: 13, fontWeight: 700, color: '#1e293b' }}>📞 Botón de Llamar al Cliente</div>
+                      <div style={{ fontSize: 11.5, color: '#64748b', marginTop: 2 }}>Permite al repartidor pulsar el botón de llamada telefónica directa.</div>
+                    </div>
+                  </label>
+
+                  <label style={{ display: 'flex', alignItems: 'flex-start', gap: 10, background: '#f8fafc', padding: '12px', borderRadius: 10, border: '1px solid #e2e8f0', cursor: 'pointer' }}>
+                    <input
+                      type="checkbox"
+                      checked={configForm.repartidor_permite_whatsapp !== false && configForm.repartidor_permite_whatsapp !== 'false'}
+                      onChange={e => setConfigForm({ ...configForm, repartidor_permite_whatsapp: e.target.checked })}
+                      style={{ width: 18, height: 18, marginTop: 2, cursor: 'pointer' }}
+                    />
+                    <div>
+                      <div style={{ fontSize: 13, fontWeight: 700, color: '#1e293b' }}>💬 Botón de WhatsApp Directo</div>
+                      <div style={{ fontSize: 11.5, color: '#64748b', marginTop: 2 }}>Permite al repartidor abrir el chat de WhatsApp con el cliente.</div>
+                    </div>
+                  </label>
+
+                  <label style={{ display: 'flex', alignItems: 'flex-start', gap: 10, background: '#f8fafc', padding: '12px', borderRadius: 10, border: '1px solid #e2e8f0', cursor: 'pointer' }}>
+                    <input
+                      type="checkbox"
+                      checked={configForm.repartidor_permite_maps !== false && configForm.repartidor_permite_maps !== 'false'}
+                      onChange={e => setConfigForm({ ...configForm, repartidor_permite_maps: e.target.checked })}
+                      style={{ width: 18, height: 18, marginTop: 2, cursor: 'pointer' }}
+                    />
+                    <div>
+                      <div style={{ fontSize: 13, fontWeight: 700, color: '#1e293b' }}>📍 Botón de Google Maps / Waze</div>
+                      <div style={{ fontSize: 11.5, color: '#64748b', marginTop: 2 }}>Permite al repartidor abrir el mapa con la ubicación del evento.</div>
+                    </div>
+                  </label>
+                </div>
+              </div>
+
               {/* Sección 5: Integración con Google Calendar */}
               <div>
                 <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '1rem', flexWrap: 'wrap', gap: '8px' }}>
