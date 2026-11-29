@@ -136,12 +136,22 @@ export default function DespachoApp() {
   };
 
   // Abrir modal de checklist
-  const abrirPasoChecklist = (reserva, tipoProceso) => {
+  const abrirPasoChecklist = async (reserva, tipoProceso) => {
     const list = prepararChecklistReserva(reserva, tipoProceso);
     setItemsChecklist(list);
     setObservaciones('');
     setIntentosConfirmarRetiro(0);
     setModalChecklist({ reserva, tipo_proceso: tipoProceso });
+
+    // Refrescar historial en segundo plano para asegurar que se vean observaciones recientes
+    try {
+      const res = await api.get(`/despacho/reserva/${reserva.id}`);
+      if (res.data) {
+        setModalChecklist(prev => prev && prev.reserva?.id === reserva.id ? { ...prev, reserva: res.data } : prev);
+      }
+    } catch (e) {
+      // Ignorar si falla la sincronización en segundo plano
+    }
   };
 
   // Alternar un ítem del checklist
@@ -821,6 +831,31 @@ export default function DespachoApp() {
                         </button>
                       )}
 
+                      {estado === 'entregado' && (() => {
+                        const obsEntrega = (r.historial_despacho || []).slice().reverse().find(h => h.tipo_proceso === 'entrega' && h.observaciones?.trim());
+                        if (obsEntrega) {
+                          return (
+                            <div style={{
+                              background: '#fffbeb',
+                              border: '1.5px solid #f59e0b',
+                              borderRadius: 10,
+                              padding: '9px 12px',
+                              marginBottom: 8,
+                              fontSize: 12
+                            }}>
+                              <div style={{ fontWeight: 800, color: '#b45309', display: 'flex', alignItems: 'center', gap: 6, marginBottom: 2 }}>
+                                <span style={{ fontSize: 15 }}>⚠️</span>
+                                <span>Observación en la Entrega ({obsEntrega.usuario_nombre || 'Repartidor'}):</span>
+                              </div>
+                              <div style={{ color: '#78350f', fontStyle: 'italic', fontWeight: 600, lineHeight: 1.35 }}>
+                                "{obsEntrega.observaciones}"
+                              </div>
+                            </div>
+                          );
+                        }
+                        return null;
+                      })()}
+
                       {estado === 'entregado' && (
                         <button
                           onClick={() => abrirPasoChecklist(r, 'retiro')}
@@ -987,6 +1022,130 @@ export default function DespachoApp() {
 
             {/* Lista con scroll de artículos */}
             <div style={{ padding: '1rem', overflowY: 'auto', flex: 1, display: 'flex', flexDirection: 'column', gap: 8 }}>
+              {/* ── ALERTA DESTACADA DE OBSERVACIONES DE ENTREGA O CARGA (ANTES DE INICIAR CHECKLIST) ── */}
+              {(() => {
+                const historial = modalChecklist.reserva.historial_despacho || [];
+                const obsEntrega = historial.slice().reverse().find(h => h.tipo_proceso === 'entrega');
+                const obsCarga = historial.slice().reverse().find(h => h.tipo_proceso === 'carga');
+                const esRetiro = modalChecklist.tipo_proceso === 'retiro';
+                const esEntrega = modalChecklist.tipo_proceso === 'entrega';
+
+                const tieneObsEntrega = obsEntrega?.observaciones && obsEntrega.observaciones.trim() !== '';
+                const tieneFaltantesEntrega = obsEntrega && Array.isArray(obsEntrega.faltantes) && obsEntrega.faltantes.length > 0;
+                const tieneObsCarga = obsCarga?.observaciones && obsCarga.observaciones.trim() !== '';
+
+                if (esRetiro && (tieneObsEntrega || tieneFaltantesEntrega || tieneObsCarga)) {
+                  return (
+                    <div style={{
+                      background: '#fffbeb',
+                      border: '2px solid #f59e0b',
+                      borderRadius: 12,
+                      padding: '12px 14px',
+                      marginBottom: 6,
+                      boxShadow: '0 2px 6px rgba(245, 158, 11, 0.15)'
+                    }}>
+                      <div style={{ display: 'flex', alignItems: 'center', gap: 8, marginBottom: 8 }}>
+                        <span style={{ fontSize: 24 }}>⚠️</span>
+                        <div>
+                          <div style={{
+                            fontWeight: 900,
+                            fontSize: 13,
+                            color: '#b45309',
+                            textTransform: 'uppercase',
+                            letterSpacing: '0.04em'
+                          }}>
+                            Observaciones de la Entrega (Leer antes del retiro)
+                          </div>
+                          <div style={{ fontSize: 11, color: '#92400e', fontWeight: 600 }}>
+                            Revisa estas anomalías o notas reportadas al momento de entregar:
+                          </div>
+                        </div>
+                      </div>
+
+                      {tieneObsEntrega && (
+                        <div style={{
+                          background: '#ffffff',
+                          border: '1.5px solid #fde68a',
+                          borderRadius: 8,
+                          padding: '10px 12px',
+                          marginBottom: (tieneFaltantesEntrega || tieneObsCarga) ? 6 : 0
+                        }}>
+                          <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', fontSize: 11, fontWeight: 700, color: '#92400e', marginBottom: 3 }}>
+                            <span>🚚 Anotado en la Entrega por {obsEntrega.usuario_nombre || 'Repartidor'}:</span>
+                            <span>{new Date(obsEntrega.fecha_hora).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}</span>
+                          </div>
+                          <div style={{ fontSize: 13, color: '#78350f', fontWeight: 700, fontStyle: 'italic', lineHeight: 1.4 }}>
+                            "{obsEntrega.observaciones}"
+                          </div>
+                        </div>
+                      )}
+
+                      {tieneFaltantesEntrega && (
+                        <div style={{
+                          background: '#fef2f2',
+                          border: '1.5px solid #fca5a5',
+                          borderRadius: 8,
+                          padding: '8px 10px',
+                          marginBottom: tieneObsCarga ? 6 : 0
+                        }}>
+                          <div style={{ fontSize: 11, fontWeight: 800, color: '#991b1b', marginBottom: 2 }}>
+                            🚨 Faltantes reportados durante la Entrega:
+                          </div>
+                          <ul style={{ margin: 0, paddingLeft: 18, fontSize: 12, color: '#7f1d1d', fontWeight: 600 }}>
+                            {obsEntrega.faltantes.map((f, fIdx) => (
+                              <li key={fIdx}>{f.nombre}: faltaron {f.faltante || f.cantidad_esperada} unidades</li>
+                            ))}
+                          </ul>
+                        </div>
+                      )}
+
+                      {tieneObsCarga && (
+                        <div style={{
+                          background: '#ffffff',
+                          border: '1px solid #e2e8f0',
+                          borderRadius: 8,
+                          padding: '6px 10px',
+                          fontSize: 11.5,
+                          color: '#475569'
+                        }}>
+                          <strong>📦 Nota de Carga en Bodega ({obsCarga.usuario_nombre}):</strong> "{obsCarga.observaciones}"
+                        </div>
+                      )}
+                    </div>
+                  );
+                }
+
+                if (esEntrega && tieneObsCarga) {
+                  return (
+                    <div style={{
+                      background: '#eff6ff',
+                      border: '2px solid #60a5fa',
+                      borderRadius: 12,
+                      padding: '12px 14px',
+                      marginBottom: 6,
+                      boxShadow: '0 2px 6px rgba(96, 165, 250, 0.15)'
+                    }}>
+                      <div style={{ display: 'flex', alignItems: 'center', gap: 8, marginBottom: 6 }}>
+                        <span style={{ fontSize: 22 }}>📦</span>
+                        <div>
+                          <div style={{ fontWeight: 900, fontSize: 12.5, color: '#1e40af', textTransform: 'uppercase' }}>
+                            Nota de Carga en Bodega
+                          </div>
+                          <div style={{ fontSize: 11, color: '#1d4ed8' }}>
+                            Registrada por {obsCarga.usuario_nombre || 'Bodega'} • {new Date(obsCarga.fecha_hora).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}
+                          </div>
+                        </div>
+                      </div>
+                      <div style={{ background: '#ffffff', padding: '8px 10px', borderRadius: 8, fontSize: 12.5, fontStyle: 'italic', fontWeight: 600, color: '#1e3a8a', border: '1px solid #bfdbfe' }}>
+                        "{obsCarga.observaciones}"
+                      </div>
+                    </div>
+                  );
+                }
+
+                return null;
+              })()}
+
               {itemsChecklist.map((it) => (
                 <div
                   key={it.id}

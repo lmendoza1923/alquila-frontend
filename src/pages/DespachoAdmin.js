@@ -771,6 +771,11 @@ export default function DespachoAdmin({ isMobile, onAbrirEditarReserva, onRefres
                               Por: <strong>{pasoCarga.usuario_nombre}</strong>
                               <br />
                               {new Date(pasoCarga.fecha_hora).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}
+                              {pasoCarga.observaciones && (
+                                <div style={{ marginTop: 4, background: '#fff', padding: '3px 6px', borderRadius: 5, border: '1px solid #fde68a', fontStyle: 'italic', color: '#92400e' }}>
+                                  💬 "{pasoCarga.observaciones}"
+                                </div>
+                              )}
                             </div>
                           )}
                         </div>
@@ -793,6 +798,11 @@ export default function DespachoAdmin({ isMobile, onAbrirEditarReserva, onRefres
                               Por: <strong>{pasoEntrega.usuario_nombre}</strong>
                               <br />
                               {new Date(pasoEntrega.fecha_hora).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}
+                              {pasoEntrega.observaciones && (
+                                <div style={{ marginTop: 4, background: '#fff', padding: '3px 6px', borderRadius: 5, border: '1.5px solid #7dd3fc', fontStyle: 'italic', fontWeight: 700, color: '#0369a1' }}>
+                                  💬 "{pasoEntrega.observaciones}"
+                                </div>
+                              )}
                             </div>
                           )}
                         </div>
@@ -815,6 +825,11 @@ export default function DespachoAdmin({ isMobile, onAbrirEditarReserva, onRefres
                               Por: <strong>{pasoRetiro.usuario_nombre}</strong>
                               <br />
                               {new Date(pasoRetiro.fecha_hora).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}
+                              {pasoRetiro.observaciones && (
+                                <div style={{ marginTop: 4, background: '#fff', padding: '3px 6px', borderRadius: 5, border: '1px solid #a7f3d0', fontStyle: 'italic', color: '#065f46' }}>
+                                  💬 "{pasoRetiro.observaciones}"
+                                </div>
+                              )}
                             </div>
                           )}
                         </div>
