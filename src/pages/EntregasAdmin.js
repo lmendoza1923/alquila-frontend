@@ -101,8 +101,8 @@ export default function EntregasAdmin({
 
   const guardarRepartidor = async (e) => {
     e.preventDefault();
-    if (!formRepartidor.nombre || !formRepartidor.email) {
-      toast.error('Nombre y correo son obligatorios');
+    if (!formRepartidor.nombre) {
+      toast.error('El usuario / nombre es obligatorio');
       return;
     }
     if (!formRepartidor.id && !formRepartidor.password) {
@@ -112,13 +112,24 @@ export default function EntregasAdmin({
     try {
       setGuardandoRepartidor(true);
       if (formRepartidor.id) {
-        await api.put(`/auth/repartidores/${formRepartidor.id}`, formRepartidor);
+        await api.put(`/auth/repartidores/${formRepartidor.id}`, {
+          nombre: formRepartidor.nombre,
+          usuario: formRepartidor.usuario || formRepartidor.nombre,
+          password: formRepartidor.password,
+          telefono: formRepartidor.telefono,
+          activo: formRepartidor.activo
+        });
         toast.success('Repartidor actualizado correctamente');
       } else {
-        await api.post('/auth/repartidores', formRepartidor);
+        await api.post('/auth/repartidores', {
+          nombre: formRepartidor.nombre,
+          usuario: formRepartidor.usuario || formRepartidor.nombre,
+          password: formRepartidor.password,
+          telefono: formRepartidor.telefono
+        });
         toast.success('Repartidor creado correctamente');
       }
-      setFormRepartidor({ id: null, nombre: '', email: '', password: '', telefono: '', activo: true });
+      setFormRepartidor({ id: null, nombre: '', usuario: '', password: '', telefono: '', activo: true });
       cargarRepartidores();
     } catch (e) {
       toast.error(e.response?.data?.error || 'Error al guardar repartidor');
@@ -1817,59 +1828,45 @@ export default function EntregasAdmin({
                   {formRepartidor.id ? '✏️ Editar Repartidor' : '➕ Nuevo Repartidor'}
                 </div>
 
-                <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 10, marginBottom: 10 }}>
+                <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(200px, 1fr))', gap: 10, marginBottom: 10 }}>
                   <div>
                     <label style={{ display: 'block', fontSize: 11, fontWeight: 700, color: '#475569', marginBottom: 3 }}>
-                      Nombre Completo *
+                      Usuario / Nombre del Repartidor *
                     </label>
                     <input
                       type="text"
                       required
-                      placeholder="Ej. Juan Pérez"
+                      placeholder="Ej. carlos o Juan Pérez"
                       value={formRepartidor.nombre}
                       onChange={e => setFormRepartidor({ ...formRepartidor, nombre: e.target.value })}
-                      style={{ width: '100%', padding: '7px 10px', borderRadius: 6, border: '1px solid #cbd5e1', fontSize: 12, boxSizing: 'border-box' }}
+                      style={{ width: '100%', padding: '8px 10px', borderRadius: 6, border: '1px solid #cbd5e1', fontSize: 12.5, boxSizing: 'border-box' }}
                     />
                   </div>
 
                   <div>
                     <label style={{ display: 'block', fontSize: 11, fontWeight: 700, color: '#475569', marginBottom: 3 }}>
-                      Correo Electrónico (Login) *
-                    </label>
-                    <input
-                      type="email"
-                      required
-                      placeholder="repartidor@empresa.com"
-                      value={formRepartidor.email}
-                      onChange={e => setFormRepartidor({ ...formRepartidor, email: e.target.value })}
-                      style={{ width: '100%', padding: '7px 10px', borderRadius: 6, border: '1px solid #cbd5e1', fontSize: 12, boxSizing: 'border-box' }}
-                    />
-                  </div>
-
-                  <div>
-                    <label style={{ display: 'block', fontSize: 11, fontWeight: 700, color: '#475569', marginBottom: 3 }}>
-                      Teléfono de Contacto
+                      {formRepartidor.id ? 'Nueva Contraseña (opcional)' : 'Contraseña de Acceso *'}
                     </label>
                     <input
                       type="text"
-                      placeholder="6000-0000"
-                      value={formRepartidor.telefono}
-                      onChange={e => setFormRepartidor({ ...formRepartidor, telefono: e.target.value })}
-                      style={{ width: '100%', padding: '7px 10px', borderRadius: 6, border: '1px solid #cbd5e1', fontSize: 12, boxSizing: 'border-box' }}
+                      required={!formRepartidor.id}
+                      placeholder={formRepartidor.id ? 'Dejar en blanco para no cambiar' : 'Ej. 123456'}
+                      value={formRepartidor.password}
+                      onChange={e => setFormRepartidor({ ...formRepartidor, password: e.target.value })}
+                      style={{ width: '100%', padding: '8px 10px', borderRadius: 6, border: '1px solid #cbd5e1', fontSize: 12.5, boxSizing: 'border-box' }}
                     />
                   </div>
 
                   <div>
                     <label style={{ display: 'block', fontSize: 11, fontWeight: 700, color: '#475569', marginBottom: 3 }}>
-                      {formRepartidor.id ? 'Nueva Contraseña (opcional)' : 'Contraseña *'}
+                      Teléfono de Contacto (opcional)
                     </label>
                     <input
-                      type="password"
-                      required={!formRepartidor.id}
-                      placeholder={formRepartidor.id ? 'Dejar en blanco para no cambiar' : 'Mínimo 6 caracteres'}
-                      value={formRepartidor.password}
-                      onChange={e => setFormRepartidor({ ...formRepartidor, password: e.target.value })}
-                      style={{ width: '100%', padding: '7px 10px', borderRadius: 6, border: '1px solid #cbd5e1', fontSize: 12, boxSizing: 'border-box' }}
+                      type="text"
+                      placeholder="Ej. 6000-0000"
+                      value={formRepartidor.telefono}
+                      onChange={e => setFormRepartidor({ ...formRepartidor, telefono: e.target.value })}
+                      style={{ width: '100%', padding: '8px 10px', borderRadius: 6, border: '1px solid #cbd5e1', fontSize: 12.5, boxSizing: 'border-box' }}
                     />
                   </div>
                 </div>
@@ -1997,14 +1994,14 @@ export default function EntregasAdmin({
                             {rep.nombre} {rep.rol === 'admin' && <span style={{ fontSize: 10, background: '#e0e7ff', color: '#4338ca', padding: '1px 5px', borderRadius: 4 }}>Admin</span>}
                           </div>
                           <div style={{ fontSize: 11, color: '#64748b' }}>
-                            📧 {rep.email} {rep.telefono ? `• 📞 ${rep.telefono}` : ''}
+                            🔑 Usuario para entrar: <strong style={{ color: '#0369a1' }}>{rep.usuario || rep.nombre}</strong> {rep.telefono ? `• 📞 ${rep.telefono}` : ''}
                           </div>
                         </div>
 
                         <div style={{ display: 'flex', gap: 6 }}>
                           <button
                             type="button"
-                            onClick={() => setFormRepartidor({ id: rep.id, nombre: rep.nombre, email: rep.email, password: '', telefono: rep.telefono || '', activo: rep.activo })}
+                            onClick={() => setFormRepartidor({ id: rep.id, nombre: rep.nombre, usuario: rep.usuario || rep.nombre, password: '', telefono: rep.telefono || '', activo: rep.activo })}
                             style={{ padding: '4px 8px', borderRadius: 6, border: '1px solid #cbd5e1', background: '#f8fafc', fontSize: 11, fontWeight: 600, cursor: 'pointer' }}
                           >
                             ✏️ Editar

@@ -206,10 +206,10 @@ export default function Login() {
 
           <div>
             <label style={{ display: 'block', fontSize: 12, fontWeight: 600, color: '#334155', marginBottom: 6 }}>
-              Correo electrónico
+              {modo === 'login' ? 'Usuario o Correo electrónico' : 'Correo electrónico'}
             </label>
             <input
-              type="email"
+              type={modo === 'login' ? 'text' : 'email'}
               style={{
                 width: '100%',
                 padding: '11px 14px',
@@ -220,7 +220,7 @@ export default function Login() {
                 background: '#f8fafc',
                 boxSizing: 'border-box'
               }}
-              placeholder="tu@correo.com"
+              placeholder={modo === 'login' ? 'Ingresa tu usuario o correo' : 'tu@email.com'}
               value={form.email}
               onChange={e => set('email', e.target.value)}
               required
