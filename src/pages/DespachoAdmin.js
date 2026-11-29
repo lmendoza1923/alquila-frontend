@@ -105,6 +105,43 @@ export default function DespachoAdmin({ isMobile, onAbrirEditarReserva, onRefres
     }
   };
 
+  // Marcar una alerta de faltante específica como resuelta
+  const resolverAlerta = async (historialId, nuevoEstado = true) => {
+    try {
+      await api.put(`/despacho/historial/${historialId}/resolver`, { resuelto: nuevoEstado });
+      toast.success(nuevoEstado ? '✓ Alerta marcada como resuelta' : 'Alerta reabierta');
+      window.dispatchEvent(new Event('despacho-alertas-updated'));
+      cargarEntregas();
+      if (modalPerdidas) {
+        const res = await api.get('/despacho/reporte-perdidas');
+        setListaPerdidas(res.data || []);
+      }
+      if (onRefresh) onRefresh();
+    } catch (e) {
+      toast.error('Error al actualizar alerta');
+    }
+  };
+
+  // Limpiar / restablecer todas las alertas pendientes
+  const limpiarTodasLasAlertas = async () => {
+    if (!window.confirm('¿Deseas marcar todas las alertas de faltantes como resueltas? Esto restablecerá el contador y quitará el punto rojo.')) {
+      return;
+    }
+    try {
+      const res = await api.post('/despacho/alertas/limpiar-todas');
+      toast.success(res.data?.message || 'Todas las alertas fueron resueltas');
+      window.dispatchEvent(new Event('despacho-alertas-updated'));
+      cargarEntregas();
+      if (modalPerdidas) {
+        const res = await api.get('/despacho/reporte-perdidas');
+        setListaPerdidas(res.data || []);
+      }
+      if (onRefresh) onRefresh();
+    } catch (e) {
+      toast.error('Error al limpiar alertas');
+    }
+  };
+
   // Guardar Repartidor (Crear o Editar con solo usuario y password)
   const guardarRepartidor = async (e) => {
     e.preventDefault();
@@ -168,20 +205,20 @@ export default function DespachoAdmin({ isMobile, onAbrirEditarReserva, onRefres
       else if (e === 'entregado') entregadas++;
       else if (e === 'retirado' || e === 'retirado_con_faltantes') retiradas++;
 
-      // Verificar si tiene faltantes en historial
-      const tieneFaltantes = (r.historial_despacho || []).some(h => Array.isArray(h.faltantes) && h.faltantes.length > 0);
-      if (tieneFaltantes || e === 'retirado_con_faltantes') conFaltantes++;
+      // Verificar si tiene faltantes activos (no resueltos)
+      const tieneFaltantesActivos = (r.historial_despacho || []).some(h => Array.isArray(h.faltantes) && h.faltantes.length > 0 && !h.resuelto);
+      if (tieneFaltantesActivos) conFaltantes++;
     });
 
     const res = entregas.filter(r => {
       const e = r.estado_despacho || 'pendiente';
-      const tieneFaltantes = (r.historial_despacho || []).some(h => Array.isArray(h.faltantes) && h.faltantes.length > 0) || e === 'retirado_con_faltantes';
+      const tieneFaltantesActivos = (r.historial_despacho || []).some(h => Array.isArray(h.faltantes) && h.faltantes.length > 0 && !h.resuelto);
 
       if (tabEstado === 'pendientes') return e === 'pendiente';
       if (tabEstado === 'cargadas') return e === 'cargado';
       if (tabEstado === 'entregadas') return e === 'entregado';
       if (tabEstado === 'retiradas') return e === 'retirado' || e === 'retirado_con_faltantes';
-      if (tabEstado === 'con_faltantes') return tieneFaltantes;
+      if (tabEstado === 'con_faltantes') return tieneFaltantesActivos;
       return true;
     });
 
@@ -453,7 +490,7 @@ export default function DespachoAdmin({ isMobile, onAbrirEditarReserva, onRefres
 
             // Recopilar todos los faltantes detectados en cualquiera de las 3 etapas
             const todosFaltantes = historial.filter(h => Array.isArray(h.faltantes) && h.faltantes.length > 0);
-            const tieneAlerta = todosFaltantes.length > 0 || estado === 'retirado_con_faltantes';
+            const tieneAlerta = todosFaltantes.some(h => !h.resuelto);
 
             const itemsVisibles = reservaItemsAbierta[r.id];
             const cargandoEst = guardandoAsignacion[r.id];
@@ -842,60 +879,114 @@ export default function DespachoAdmin({ isMobile, onAbrirEditarReserva, onRefres
                   {todosFaltantes.length > 0 && (
                     <div style={{
                       marginTop: 14,
-                      background: '#fef2f2',
-                      border: '1.5px solid #fca5a5',
+                      background: todosFaltantes.some(h => !h.resuelto) ? '#fef2f2' : '#f0fdf4',
+                      border: todosFaltantes.some(h => !h.resuelto) ? '1.5px solid #fca5a5' : '1.5px solid #bbf7d0',
                       borderRadius: 10,
                       padding: '12px 16px',
                       display: 'flex',
                       flexDirection: 'column',
-                      gap: 8
+                      gap: 10
                     }}>
-                      {todosFaltantes.map((h, fIdx) => (
-                        <div key={fIdx}>
-                          <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 4 }}>
-                            <div style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
-                              <span style={{ fontSize: 16 }}>🚨</span>
-                              <span style={{
-                                fontWeight: 800,
-                                fontSize: 12.5,
-                                color: '#991b1b',
-                                textTransform: 'uppercase',
-                                letterSpacing: '0.03em'
-                              }}>
-                                Faltante detectado en {h.tipo_proceso}:
-                              </span>
-                            </div>
-                            <span style={{ fontSize: 11, fontWeight: 700, color: '#b91c1c' }}>
-                              Registrado por {h.usuario_nombre || 'Usuario'} • {new Date(h.fecha_hora).toLocaleDateString()} {new Date(h.fecha_hora).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}
-                            </span>
-                          </div>
-
-                          <div style={{ display: 'flex', flexWrap: 'wrap', gap: 8, marginTop: 4 }}>
-                            {(h.faltantes || []).map((itemF, idxF) => (
-                              <div
-                                key={idxF}
-                                style={{
-                                  background: '#fee2e2',
-                                  border: '1px solid #f87171',
-                                  borderRadius: 6,
-                                  padding: '4px 10px',
-                                  fontSize: 12,
+                      {todosFaltantes.map((h, fIdx) => {
+                        const estaResuelto = !!h.resuelto;
+                        return (
+                          <div key={fIdx} style={{
+                            padding: '10px 12px',
+                            borderRadius: 8,
+                            background: estaResuelto ? '#ffffff' : '#fff5f5',
+                            border: estaResuelto ? '1px solid #86efac' : '1px solid #fecaca'
+                          }}>
+                            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: 6, marginBottom: 4 }}>
+                              <div style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
+                                <span style={{ fontSize: 16 }}>{estaResuelto ? '✅' : '🚨'}</span>
+                                <span style={{
                                   fontWeight: 800,
-                                  color: '#7f1d1d'
-                                }}
-                              >
-                                ⚠️ {itemF.nombre}: faltaron {itemF.faltante || itemF.cantidad_esperada} unidades
+                                  fontSize: 12.5,
+                                  color: estaResuelto ? '#15803d' : '#991b1b',
+                                  textTransform: 'uppercase',
+                                  letterSpacing: '0.03em'
+                                }}>
+                                  {estaResuelto ? `Faltante resuelto (${h.tipo_proceso}):` : `Faltante detectado en ${h.tipo_proceso}:`}
+                                </span>
+                                {estaResuelto && (
+                                  <span style={{ fontSize: 11, background: '#dcfce7', color: '#166534', padding: '2px 8px', borderRadius: 999, fontWeight: 700 }}>
+                                    ✓ Resuelto {h.resuelto_por ? `por ${h.resuelto_por}` : ''}
+                                  </span>
+                                )}
                               </div>
-                            ))}
-                          </div>
 
-                          {h.observaciones && (
-                            <div style={{ fontSize: 11.5, color: '#991b1b', marginTop: 4, fontStyle: 'italic' }}>
-                              Nota del repartidor: "{h.observaciones}"
+                              <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
+                                <span style={{ fontSize: 11, fontWeight: 700, color: estaResuelto ? '#166534' : '#b91c1c' }}>
+                                  {h.usuario_nombre || 'Usuario'} • {new Date(h.fecha_hora).toLocaleDateString()} {new Date(h.fecha_hora).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}
+                                </span>
+                                {!estaResuelto ? (
+                                  <button
+                                    onClick={() => resolverAlerta(h.id, true)}
+                                    style={{
+                                      background: '#15803d',
+                                      color: '#fff',
+                                      border: 'none',
+                                      padding: '4px 10px',
+                                      borderRadius: 6,
+                                      fontSize: 11,
+                                      fontWeight: 800,
+                                      cursor: 'pointer',
+                                      display: 'flex',
+                                      alignItems: 'center',
+                                      gap: 4
+                                    }}
+                                    title="Marcar como resuelto para quitar la alerta y el punto rojo"
+                                  >
+                                    ✓ Marcar como Resuelto
+                                  </button>
+                                ) : (
+                                  <button
+                                    onClick={() => resolverAlerta(h.id, false)}
+                                    style={{
+                                      background: '#f1f5f9',
+                                      color: '#475569',
+                                      border: '1px solid #cbd5e1',
+                                      padding: '3px 8px',
+                                      borderRadius: 6,
+                                      fontSize: 10.5,
+                                      fontWeight: 700,
+                                      cursor: 'pointer'
+                                    }}
+                                    title="Volver a abrir esta alerta"
+                                  >
+                                    Reabrir
+                                  </button>
+                                )}
+                              </div>
                             </div>
-                          )}
-                        </div>
-                      ))}
+
+                            <div style={{ display: 'flex', flexWrap: 'wrap', gap: 8, marginTop: 4 }}>
+                              {(h.faltantes || []).map((itemF, idxF) => (
+                                <div
+                                  key={idxF}
+                                  style={{
+                                    background: estaResuelto ? '#f0fdf4' : '#fee2e2',
+                                    border: estaResuelto ? '1px solid #bbf7d0' : '1px solid #f87171',
+                                    borderRadius: 6,
+                                    padding: '4px 10px',
+                                    fontSize: 12,
+                                    fontWeight: 800,
+                                    color: estaResuelto ? '#166534' : '#7f1d1d'
+                                  }}
+                                >
+                                  {estaResuelto ? '✓' : '⚠️'} {itemF.nombre}: faltaron {itemF.faltante || itemF.cantidad_esperada} unidades
+                                </div>
+                              ))}
+                            </div>
+
+                            {h.observaciones && (
+                              <div style={{ fontSize: 11.5, color: estaResuelto ? '#166534' : '#991b1b', marginTop: 4, fontStyle: 'italic' }}>
+                                Nota: "{h.observaciones}"
+                              </div>
+                            )}
+                          </div>
+                        );
+                      })}
                     </div>
                   )}
                 </div>
@@ -1121,6 +1212,47 @@ export default function DespachoAdmin({ isMobile, onAbrirEditarReserva, onRefres
               </button>
             </div>
 
+            {/* Barra superior de acciones dentro del modal */}
+            <div style={{
+              padding: '12px 1.5rem',
+              background: '#f8fafc',
+              borderBottom: '1px solid #e2e8f0',
+              display: 'flex',
+              justifyContent: 'space-between',
+              alignItems: 'center',
+              flexWrap: 'wrap',
+              gap: 10
+            }}>
+              <div style={{ fontSize: 12, color: '#475569' }}>
+                <span style={{ fontWeight: 800, color: listaPerdidas.filter(p => !p.resuelto).length > 0 ? '#dc2626' : '#166534' }}>
+                  {listaPerdidas.filter(p => !p.resuelto).length}
+                </span> alertas pendientes de resolución ({listaPerdidas.filter(p => p.resuelto).length} resueltas)
+              </div>
+              {listaPerdidas.some(p => !p.resuelto) && (
+                <button
+                  type="button"
+                  onClick={limpiarTodasLasAlertas}
+                  style={{
+                    background: '#dc2626',
+                    color: '#ffffff',
+                    border: 'none',
+                    borderRadius: 8,
+                    padding: '7px 14px',
+                    fontSize: 12,
+                    fontWeight: 800,
+                    cursor: 'pointer',
+                    display: 'flex',
+                    alignItems: 'center',
+                    gap: 6,
+                    boxShadow: '0 2px 5px rgba(220, 38, 38, 0.25)'
+                  }}
+                  title="Marcar todas las alertas pendientes como resueltas y limpiar el punto rojo"
+                >
+                  🧹 Restablecer / Limpiar Todas las Alertas
+                </button>
+              )}
+            </div>
+
             <div style={{ padding: '1.25rem 1.5rem', overflowY: 'auto', flex: 1 }}>
               {cargandoPerdidas ? (
                 <div style={{ textAlign: 'center', padding: '2rem', color: '#64748b' }}>Cargando reporte de pérdidas...</div>
@@ -1134,56 +1266,124 @@ export default function DespachoAdmin({ isMobile, onAbrirEditarReserva, onRefres
                 </div>
               ) : (
                 <div style={{ display: 'flex', flexDirection: 'column', gap: 12 }}>
-                  {listaPerdidas.map((item, idx) => (
-                    <div
-                      key={item.historial_id || idx}
-                      style={{
-                        background: '#fff',
-                        border: '1.5px solid #fca5a5',
-                        borderRadius: 12,
-                        padding: '12px 14px',
-                        boxShadow: '0 2px 5px rgba(185, 28, 28, 0.05)'
-                      }}
-                    >
-                      <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', marginBottom: 6 }}>
-                        <div>
-                          <div style={{ fontWeight: 800, fontSize: 14, color: '#0f172a' }}>
-                            {item.nombre_cliente} {item.alias_cliente ? `(${item.alias_cliente})` : ''}
+                  {listaPerdidas.map((item, idx) => {
+                    const estaResuelto = !!item.resuelto;
+                    return (
+                      <div
+                        key={item.historial_id || idx}
+                        style={{
+                          background: estaResuelto ? '#f0fdf4' : '#fff',
+                          border: estaResuelto ? '1.5px solid #86efac' : '1.5px solid #fca5a5',
+                          borderRadius: 12,
+                          padding: '12px 14px',
+                          boxShadow: estaResuelto ? 'none' : '0 2px 5px rgba(185, 28, 28, 0.05)'
+                        }}
+                      >
+                        <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', flexWrap: 'wrap', gap: 8, marginBottom: 6 }}>
+                          <div>
+                            <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
+                              <span style={{ fontWeight: 800, fontSize: 14, color: '#0f172a' }}>
+                                {item.nombre_cliente} {item.alias_cliente ? `(${item.alias_cliente})` : ''}
+                              </span>
+                              {estaResuelto ? (
+                                <span style={{ fontSize: 11, color: '#166534', fontWeight: 800, background: '#dcfce7', padding: '2px 8px', borderRadius: 999 }}>
+                                  ✓ Resuelto {item.resuelto_por ? `por ${item.resuelto_por}` : ''}
+                                </span>
+                              ) : (
+                                <span style={{ fontSize: 11, color: '#b91c1c', fontWeight: 800, background: '#fee2e2', padding: '2px 8px', borderRadius: 999 }}>
+                                  🚨 Alerta Activa
+                                </span>
+                              )}
+                            </div>
+                            <div style={{ fontSize: 11, color: '#64748b', marginTop: 2 }}>
+                              Reserva #{item.reserva_id?.slice(0, 8).toUpperCase()} • 📍 {item.provincia || 'Panamá'}
+                            </div>
                           </div>
-                          <div style={{ fontSize: 11, color: '#64748b' }}>
-                            Reserva #{item.reserva_id?.slice(0, 8).toUpperCase()} • 📍 {item.provincia || 'Panamá'}
+
+                          <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
+                            <span style={{
+                              fontSize: 11,
+                              color: estaResuelto ? '#15803d' : '#b91c1c',
+                              fontWeight: 800,
+                              background: estaResuelto ? '#dcfce7' : '#fee2e2',
+                              padding: '3px 8px',
+                              borderRadius: 6,
+                              textTransform: 'uppercase'
+                            }}>
+                              Etapa: {item.tipo_proceso || 'Retiro'}
+                            </span>
+
+                            {!estaResuelto ? (
+                              <button
+                                type="button"
+                                onClick={() => resolverAlerta(item.historial_id, true)}
+                                style={{
+                                  background: '#15803d',
+                                  color: '#fff',
+                                  border: 'none',
+                                  padding: '5px 12px',
+                                  borderRadius: 7,
+                                  fontSize: 11,
+                                  fontWeight: 800,
+                                  cursor: 'pointer',
+                                  boxShadow: '0 1px 3px rgba(21, 128, 61, 0.2)'
+                                }}
+                              >
+                                ✓ Marcar Resuelto
+                              </button>
+                            ) : (
+                              <button
+                                type="button"
+                                onClick={() => resolverAlerta(item.historial_id, false)}
+                                style={{
+                                  background: '#ffffff',
+                                  color: '#64748b',
+                                  border: '1px solid #cbd5e1',
+                                  padding: '4px 10px',
+                                  borderRadius: 7,
+                                  fontSize: 10.5,
+                                  fontWeight: 700,
+                                  cursor: 'pointer'
+                                }}
+                              >
+                                Reabrir
+                              </button>
+                            )}
                           </div>
                         </div>
-                        <span style={{ fontSize: 11, color: '#b91c1c', fontWeight: 800, background: '#fee2e2', padding: '3px 8px', borderRadius: 6, textTransform: 'uppercase' }}>
-                          Etapa: {item.tipo_proceso || 'Retiro'}
-                        </span>
-                      </div>
 
-                      <div style={{ background: '#fef2f2', padding: '8px 10px', borderRadius: 8, marginBottom: 6 }}>
-                        <div style={{ fontSize: 11, fontWeight: 800, color: '#b91c1c', marginBottom: 3 }}>
-                          Artículos Faltantes:
+                        <div style={{
+                          background: estaResuelto ? '#ffffff' : '#fef2f2',
+                          padding: '8px 10px',
+                          borderRadius: 8,
+                          marginBottom: 6,
+                          border: estaResuelto ? '1px solid #bbf7d0' : 'none'
+                        }}>
+                          <div style={{ fontSize: 11, fontWeight: 800, color: estaResuelto ? '#166534' : '#b91c1c', marginBottom: 3 }}>
+                            Artículos Faltantes:
+                          </div>
+                          <ul style={{ margin: 0, paddingLeft: 18, fontSize: 12, color: estaResuelto ? '#166534' : '#991b1b' }}>
+                            {(item.faltantes || []).map((f, fIdx) => (
+                              <li key={fIdx}>
+                                <strong>{f.nombre}</strong>: faltaron <strong>{f.faltante || f.cantidad_esperada}</strong> unidades
+                              </li>
+                            ))}
+                          </ul>
                         </div>
-                        <ul style={{ margin: 0, paddingLeft: 18, fontSize: 12, color: '#991b1b' }}>
-                          {(item.faltantes || []).map((f, fIdx) => (
-                            <li key={fIdx}>
-                              <strong>{f.nombre}</strong>: faltaron <strong>{f.faltante || f.cantidad_esperada}</strong> unidades
-                            </li>
-                          ))}
-                        </ul>
-                      </div>
 
-                      <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: 11, color: '#475569', background: '#f8fafc', padding: '6px 10px', borderRadius: 6 }}>
-                        <div>👤 <strong>Registrado por:</strong> {item.usuario_nombre || item.retirado_por || 'Usuario'}</div>
-                        <div>📅 {new Date(item.fecha_hora).toLocaleString('es-PA')}</div>
-                      </div>
-
-                      {item.observaciones && (
-                        <div style={{ fontSize: 11.5, color: '#475569', marginTop: 4, fontStyle: 'italic' }}>
-                          Nota: "{item.observaciones}"
+                        <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: 11, color: '#475569', background: estaResuelto ? '#e2e8f0' : '#f8fafc', padding: '6px 10px', borderRadius: 6 }}>
+                          <div>👤 <strong>Registrado por:</strong> {item.usuario_nombre || item.retirado_por || 'Usuario'}</div>
+                          <div>📅 {new Date(item.fecha_hora).toLocaleString('es-PA')}</div>
                         </div>
-                      )}
-                    </div>
-                  ))}
+
+                        {item.observaciones && (
+                          <div style={{ fontSize: 11.5, color: '#475569', marginTop: 4, fontStyle: 'italic' }}>
+                            Nota: "{item.observaciones}"
+                          </div>
+                        )}
+                      </div>
+                    );
+                  })}
                 </div>
               )}
             </div>
