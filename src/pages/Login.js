@@ -26,6 +26,8 @@ export default function Login() {
       toast.success('¡Bienvenido!');
       if (loggedUser && loggedUser.rol === 'admin') {
         navigate('/admin');
+      } else if (loggedUser && loggedUser.rol === 'repartidor') {
+        navigate('/despacho');
       } else {
         navigate('/catalogo');
       }

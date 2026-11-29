@@ -1,0 +1,1088 @@
+import React, { useState, useEffect, useMemo, useCallback } from 'react';
+import { useAuth } from '../context/AuthContext';
+import { useConfig } from '../context/ConfigContext';
+import api from '../api';
+import toast from 'react-hot-toast';
+
+// Helper para formatear fechas YYYY-MM-DD
+const formatYYYYMMDD = (d) => {
+  const year = d.getFullYear();
+  const month = String(d.getMonth() + 1).padStart(2, '0');
+  const day = String(d.getDate()).padStart(2, '0');
+  return `${year}-${month}-${day}`;
+};
+
+export default function DespachoApp() {
+  const { user, logout } = useAuth();
+  const { config } = useConfig();
+
+  // Estados de datos
+  const [entregas, setEntregas] = useState([]);
+  const [loading, setLoading] = useState(true);
+  const [fechaFiltro, setFechaFiltro] = useState(formatYYYYMMDD(new Date()));
+  const [tabFiltro, setTabFiltro] = useState('todas'); // 'todas' | 'pendientes' | 'cargadas' | 'entregadas' | 'retiradas'
+  const [repartidoresList, setRepartidoresList] = useState([]);
+  const [repartidorSeleccionado, setRepartidorSeleccionado] = useState('todos');
+
+  // Estados de Modal / Checklist
+  const [modalChecklist, setModalChecklist] = useState(null); // { reserva, tipo_proceso }
+  const [itemsChecklist, setItemsChecklist] = useState([]);
+  const [observaciones, setObservaciones] = useState('');
+  const [enviandoPaso, setEnviandoPaso] = useState(false);
+
+  // Modal de Historial
+  const [modalHistorial, setModalHistorial] = useState(null);
+
+  const esAdmin = user?.rol === 'admin';
+
+  // Cargar lista de repartidores si es admin
+  useEffect(() => {
+    if (esAdmin) {
+      api.get('/despacho/repartidores')
+        .then(res => setRepartidoresList(res.data || []))
+        .catch(err => console.error('Error al cargar repartidores:', err));
+    }
+  }, [esAdmin]);
+
+  // Cargar entregas según fecha y filtros
+  const cargarEntregas = useCallback(async () => {
+    try {
+      setLoading(true);
+      const params = { fecha: fechaFiltro };
+      if (esAdmin && repartidorSeleccionado !== 'todos') {
+        params.repartidor_id = repartidorSeleccionado;
+      }
+      const res = await api.get('/despacho/entregas', { params });
+      setEntregas(res.data || []);
+    } catch (err) {
+      console.error('Error al cargar entregas:', err);
+      toast.error('Error al cargar la lista de entregas');
+    } finally {
+      setLoading(false);
+    }
+  }, [fechaFiltro, esAdmin, repartidorSeleccionado]);
+
+  useEffect(() => {
+    cargarEntregas();
+  }, [cargarEntregas]);
+
+  // Desglosar los items de una reserva para armar el checklist con cantidades individuales
+  const prepararChecklistReserva = (reserva, tipoProceso) => {
+    const rawItems = reserva.items || [];
+    const list = [];
+
+    rawItems.forEach((it, index) => {
+      // Si tiene componentes de combo desglosados
+      if (it.componentes && it.componentes.length > 0) {
+        it.componentes.forEach((comp, cIdx) => {
+          list.push({
+            id: `comp-${it.combo_id}-${comp.mueble_id}-${cIdx}`,
+            mueble_id: comp.mueble_id,
+            combo_id: it.combo_id,
+            combo_nombre: it.nombre || it.mueble,
+            nombre: comp.nombre || comp.mueble_nombre || 'Artículo de combo',
+            cantidad: (parseInt(comp.cantidad, 10) || 1) * (parseInt(it.cantidad, 10) || 1),
+            verificado: false
+          });
+        });
+      } else {
+        list.push({
+          id: `item-${it.mueble_id || index}-${index}`,
+          mueble_id: it.mueble_id,
+          combo_id: it.combo_id,
+          combo_nombre: null,
+          nombre: it.nombre || it.mueble || 'Artículo',
+          cantidad: parseInt(it.cantidad, 10) || 1,
+          verificado: false
+        });
+      }
+    });
+
+    return list;
+  };
+
+  // Abrir modal de checklist
+  const abrirPasoChecklist = (reserva, tipoProceso) => {
+    const list = prepararChecklistReserva(reserva, tipoProceso);
+    setItemsChecklist(list);
+    setObservaciones('');
+    setModalChecklist({ reserva, tipo_proceso: tipoProceso });
+  };
+
+  // Alternar un ítem del checklist
+  const toggleCheckItem = (id) => {
+    setItemsChecklist(prev => prev.map(it => 
+      it.id === id ? { ...it, verificado: !it.verificado } : it
+    ));
+  };
+
+  // Marcar todos o desmarcar todos
+  const marcarTodos = (val) => {
+    setItemsChecklist(prev => prev.map(it => ({ ...it, verificado: val })));
+  };
+
+  // Confirmar el paso con validación estricta
+  const confirmarPaso = async () => {
+    if (!modalChecklist) return;
+    const { reserva, tipo_proceso } = modalChecklist;
+
+    // Validación estricta para CARGA y ENTREGA
+    const sinGancho = itemsChecklist.filter(it => !it.verificado);
+
+    if (tipo_proceso === 'carga' || tipo_proceso === 'entrega') {
+      if (sinGancho.length > 0) {
+        const nombresFaltantes = sinGancho.map(it => `• ${it.nombre} (${it.cantidad})`).join('\n');
+        alert(`⚠️ ATENCIÓN: No puedes confirmar la ${tipo_proceso.toUpperCase()}.\n\nFalta ponerle gancho a los siguientes artículos:\n\n${nombresFaltantes}\n\nPor favor verifica cada artículo antes de confirmar.`);
+        toast.error(`Faltan ${sinGancho.length} artículos por verificar con gancho`);
+        return;
+      }
+    }
+
+    // Para RETIRO: Si faltan piezas por devolver, calcular los faltantes
+    let faltantesList = [];
+    if (tipo_proceso === 'retiro' && sinGancho.length > 0) {
+      faltantesList = sinGancho.map(it => ({
+        id: it.id,
+        nombre: it.nombre,
+        cantidad_esperada: it.cantidad,
+        cantidad_recibida: 0,
+        faltante: it.cantidad
+      }));
+
+      const confirmarFaltante = window.confirm(
+        `⚠️ ALERTA DE FALTANTES EN RETIRO:\n\nSe detectaron ${sinGancho.length} artículos sin gancho (no devueltos o faltantes):\n\n` +
+        sinGancho.map(it => `• ${it.nombre} (${it.cantidad})`).join('\n') +
+        `\n\n¿Deseas registrar este retiro con REPORTE DE PÉRDIDA/FALTANTE en el sistema?`
+      );
+
+      if (!confirmarFaltante) {
+        return;
+      }
+    }
+
+    try {
+      setEnviandoPaso(true);
+      await api.post(`/despacho/reserva/${reserva.id}/paso`, {
+        tipo_proceso,
+        checklist: itemsChecklist,
+        observaciones,
+        faltantes: faltantesList
+      });
+
+      toast.success(`✅ Paso de ${tipo_proceso.toUpperCase()} registrado exitosamente`);
+      setModalChecklist(null);
+      cargarEntregas();
+    } catch (err) {
+      console.error('Error al guardar paso:', err);
+      toast.error(err.response?.data?.error || 'Error al registrar el proceso');
+    } finally {
+      setEnviandoPaso(false);
+    }
+  };
+
+  // Filtrado de reservas según pestaña
+  const reservasFiltradas = useMemo(() => {
+    return entregas.filter(r => {
+      const estado = r.estado_despacho || 'pendiente';
+      if (tabFiltro === 'todas') return true;
+      if (tabFiltro === 'pendientes') return estado === 'pendiente';
+      if (tabFiltro === 'cargadas') return estado === 'cargado';
+      if (tabFiltro === 'entregadas') return estado === 'entregado';
+      if (tabFiltro === 'retiradas') return estado === 'retirado' || estado === 'retirado_con_faltantes';
+      return true;
+    });
+  }, [entregas, tabFiltro]);
+
+  // Contadores por estado
+  const contadores = useMemo(() => {
+    const c = { todas: entregas.length, pendientes: 0, cargadas: 0, entregadas: 0, retiradas: 0 };
+    entregas.forEach(r => {
+      const e = r.estado_despacho || 'pendiente';
+      if (e === 'pendiente') c.pendientes++;
+      else if (e === 'cargado') c.cargadas++;
+      else if (e === 'entregado') c.entregadas++;
+      else if (e === 'retirado' || e === 'retirado_con_faltantes') c.retiradas++;
+    });
+    return c;
+  }, [entregas]);
+
+  // Colores e insignias de estado
+  const getBadgeEstado = (estado) => {
+    switch (estado) {
+      case 'cargado':
+        return { label: '📦 Cargado en Bodega', bg: '#fef3c7', color: '#b45309', border: '#fde68a' };
+      case 'entregado':
+        return { label: '🚚 Entregado al Cliente', bg: '#e0f2fe', color: '#0369a1', border: '#bae6fd' };
+      case 'retirado':
+        return { label: '✅ Retirado Completo', bg: '#dcfce7', color: '#15803d', border: '#bbf7d0' };
+      case 'retirado_con_faltantes':
+        return { label: '⚠️ Retirado con Faltantes', bg: '#fee2e2', color: '#b91c1c', border: '#fecaca' };
+      case 'pendiente':
+      default:
+        return { label: '⏳ Pendiente de Carga', bg: '#f1f5f9', color: '#475569', border: '#cbd5e1' };
+    }
+  };
+
+  return (
+    <div style={{
+      minHeight: '100vh',
+      background: '#f8fafc',
+      paddingBottom: '3rem',
+      fontFamily: 'system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif'
+    }}>
+      {/* Contenedor central responsivo (tipo móvil en pantallas grandes) */}
+      <div style={{
+        maxWidth: 600,
+        margin: '0 auto',
+        background: '#ffffff',
+        minHeight: '100vh',
+        boxShadow: '0 0 20px rgba(0,0,0,0.06)',
+        display: 'flex',
+        flexDirection: 'column'
+      }}>
+        
+        {/* Header Superior App */}
+        <header style={{
+          background: 'linear-gradient(135deg, #1e293b 0%, #0f172a 100%)',
+          color: '#ffffff',
+          padding: '1.25rem 1rem 1rem 1rem',
+          position: 'sticky',
+          top: 0,
+          zIndex: 30,
+          boxShadow: '0 4px 12px rgba(0,0,0,0.1)'
+        }}>
+          <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 10 }}>
+            <div>
+              <div style={{ fontSize: 11, textTransform: 'uppercase', letterSpacing: '0.08em', color: '#94a3b8', fontWeight: 700 }}>
+                {config?.nombre_empresa || 'Alquila tu Party'} • App Despachos
+              </div>
+              <h1 style={{ margin: '2px 0 0 0', fontSize: '1.35rem', fontWeight: 800, letterSpacing: '-0.02em', color: '#f8fafc' }}>
+                🚚 Entregas & Retiros
+              </h1>
+            </div>
+
+            <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
+              {esAdmin && (
+                <a
+                  href="/admin?tab=entregas"
+                  style={{
+                    background: 'rgba(255,255,255,0.15)',
+                    color: '#ffffff',
+                    padding: '6px 10px',
+                    borderRadius: 8,
+                    fontSize: 11,
+                    textDecoration: 'none',
+                    fontWeight: 600
+                  }}
+                >
+                  ⚙️ Admin
+                </a>
+              )}
+              <button
+                onClick={logout}
+                style={{
+                  background: 'rgba(239, 68, 68, 0.2)',
+                  color: '#fca5a5',
+                  border: '1px solid rgba(239, 68, 68, 0.3)',
+                  padding: '6px 10px',
+                  borderRadius: 8,
+                  fontSize: 11,
+                  fontWeight: 600,
+                  cursor: 'pointer'
+                }}
+              >
+                Salir
+              </button>
+            </div>
+          </div>
+
+          {/* Badge Usuario Conectado */}
+          <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', background: 'rgba(255,255,255,0.08)', padding: '6px 12px', borderRadius: 8, fontSize: 12 }}>
+            <span style={{ color: '#cbd5e1' }}>
+              👤 <strong>{user?.nombre}</strong> ({user?.rol === 'admin' ? 'Administrador' : 'Repartidor'})
+            </span>
+            <span style={{ color: '#38bdf8', fontWeight: 700 }}>
+              {reservasFiltradas.length} {reservasFiltradas.length === 1 ? 'reserva' : 'reservas'}
+            </span>
+          </div>
+
+          {/* Selector de Fecha */}
+          <div style={{ marginTop: 10, display: 'flex', gap: 6, alignItems: 'center' }}>
+            <button
+              onClick={() => {
+                const hoy = formatYYYYMMDD(new Date());
+                setFechaFiltro(hoy);
+              }}
+              style={{
+                padding: '6px 10px',
+                borderRadius: 6,
+                border: 'none',
+                background: fechaFiltro === formatYYYYMMDD(new Date()) ? '#0284c7' : 'rgba(255,255,255,0.12)',
+                color: '#fff',
+                fontSize: 12,
+                fontWeight: 700,
+                cursor: 'pointer'
+              }}
+            >
+              📅 Hoy
+            </button>
+            <button
+              onClick={() => {
+                const manana = new Date();
+                manana.setDate(manana.getDate() + 1);
+                setFechaFiltro(formatYYYYMMDD(manana));
+              }}
+              style={{
+                padding: '6px 10px',
+                borderRadius: 6,
+                border: 'none',
+                background: (() => {
+                  const m = new Date();
+                  m.setDate(m.getDate() + 1);
+                  return fechaFiltro === formatYYYYMMDD(m) ? '#0284c7' : 'rgba(255,255,255,0.12)';
+                })(),
+                color: '#fff',
+                fontSize: 12,
+                fontWeight: 700,
+                cursor: 'pointer'
+              }}
+            >
+              Mañana
+            </button>
+            <input
+              type="date"
+              value={fechaFiltro}
+              onChange={(e) => setFechaFiltro(e.target.value)}
+              style={{
+                flex: 1,
+                padding: '5px 8px',
+                borderRadius: 6,
+                border: '1px solid rgba(255,255,255,0.2)',
+                background: 'rgba(255,255,255,0.1)',
+                color: '#ffffff',
+                fontSize: 12,
+                fontWeight: 600
+              }}
+            />
+          </div>
+
+          {/* Filtro por Repartidor (solo visible para admin) */}
+          {esAdmin && (
+            <div style={{ marginTop: 8 }}>
+              <select
+                value={repartidorSeleccionado}
+                onChange={e => setRepartidorSeleccionado(e.target.value)}
+                style={{
+                  width: '100%',
+                  padding: '6px 10px',
+                  borderRadius: 6,
+                  border: '1px solid rgba(255,255,255,0.2)',
+                  background: '#0f172a',
+                  color: '#ffffff',
+                  fontSize: 12,
+                  fontWeight: 600
+                }}
+              >
+                <option value="todos">👥 Ver entregas de todos los repartidores</option>
+                {repartidoresList.map(rep => (
+                  <option key={rep.id} value={rep.id}>
+                    Repartidor: {rep.nombre}
+                  </option>
+                ))}
+              </select>
+            </div>
+          )}
+        </header>
+
+        {/* Pestañas de Filtro Rápido */}
+        <div style={{
+          display: 'flex',
+          overflowX: 'auto',
+          background: '#f1f5f9',
+          borderBottom: '1px solid #e2e8f0',
+          padding: '6px 8px',
+          gap: 6
+        }}>
+          {[
+            { id: 'todas', label: `Todas (${contadores.todas})` },
+            { id: 'pendientes', label: `Pendientes (${contadores.pendientes})` },
+            { id: 'cargadas', label: `Cargadas (${contadores.cargadas})` },
+            { id: 'entregadas', label: `Entregadas (${contadores.entregadas})` },
+            { id: 'retiradas', label: `Retiradas (${contadores.retiradas})` },
+          ].map(tab => (
+            <button
+              key={tab.id}
+              onClick={() => setTabFiltro(tab.id)}
+              style={{
+                padding: '6px 12px',
+                borderRadius: 20,
+                border: 'none',
+                background: tabFiltro === tab.id ? '#0284c7' : '#ffffff',
+                color: tabFiltro === tab.id ? '#ffffff' : '#475569',
+                fontSize: 12,
+                fontWeight: 700,
+                whiteSpace: 'nowrap',
+                cursor: 'pointer',
+                boxShadow: tabFiltro === tab.id ? '0 2px 4px rgba(2,132,199,0.3)' : '0 1px 2px rgba(0,0,0,0.05)'
+              }}
+            >
+              {tab.label}
+            </button>
+          ))}
+        </div>
+
+        {/* Lista de Reservas para Despacho */}
+        <main style={{ padding: '1rem', flex: 1 }}>
+          {loading ? (
+            <div style={{ textAlign: 'center', padding: '3rem 1rem', color: '#64748b' }}>
+              <div style={{ fontSize: 24, marginBottom: 8 }}>🔄</div>
+              <p style={{ margin: 0, fontWeight: 600 }}>Cargando reservas asignadas...</p>
+            </div>
+          ) : reservasFiltradas.length === 0 ? (
+            <div style={{ textAlign: 'center', padding: '3rem 1.5rem', background: '#f8fafc', borderRadius: 16, border: '1px dashed #cbd5e1', marginTop: '1rem' }}>
+              <div style={{ fontSize: 36, marginBottom: 10 }}>🚚✨</div>
+              <h3 style={{ margin: '0 0 6px 0', fontSize: '1.1rem', color: '#334155' }}>
+                No hay entregas para esta selección
+              </h3>
+              <p style={{ margin: 0, color: '#64748b', fontSize: 13 }}>
+                {fechaFiltro ? `No se encontraron despachos asignados para el ${fechaFiltro}.` : 'No hay reservas activas en este estado.'}
+              </p>
+            </div>
+          ) : (
+            <div style={{ display: 'flex', flexDirection: 'column', gap: 14 }}>
+              {reservasFiltradas.map((r, idx) => {
+                const estado = r.estado_despacho || 'pendiente';
+                const badge = getBadgeEstado(estado);
+                const itemsCount = (r.items || []).reduce((acc, it) => acc + (parseInt(it.cantidad, 10) || 1), 0);
+                const telLimpio = (r.telefono_cliente || '').replace(/\D/g, '');
+
+                return (
+                  <div
+                    key={r.id}
+                    style={{
+                      background: '#ffffff',
+                      border: '1px solid #e2e8f0',
+                      borderRadius: 16,
+                      boxShadow: '0 3px 8px rgba(0,0,0,0.04)',
+                      padding: '14px',
+                      display: 'flex',
+                      flexDirection: 'column',
+                      gap: 10,
+                      position: 'relative'
+                    }}
+                  >
+                    {/* Encabezado de la Tarjeta */}
+                    <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', gap: 8 }}>
+                      <div>
+                        <div style={{ display: 'flex', alignItems: 'center', gap: 6, flexWrap: 'wrap' }}>
+                          <span style={{ fontSize: 11, fontWeight: 800, color: '#64748b' }}>
+                            #{idx + 1} • {r.id.slice(0, 8).toUpperCase()}
+                          </span>
+                          <span style={{
+                            fontSize: 10.5,
+                            fontWeight: 700,
+                            padding: '2px 7px',
+                            borderRadius: 10,
+                            background: (r.provincia || '').toLowerCase().includes('oeste') ? '#fef3c7' : '#e0e7ff',
+                            color: (r.provincia || '').toLowerCase().includes('oeste') ? '#b45309' : '#3730a3'
+                          }}>
+                            📍 {r.provincia || 'Panamá'}
+                          </span>
+                        </div>
+                        <h2 style={{ margin: '3px 0 0 0', fontSize: '1.05rem', fontWeight: 800, color: '#1e293b' }}>
+                          {r.nombre_cliente} {r.alias_cliente ? `(${r.alias_cliente})` : ''}
+                        </h2>
+                      </div>
+
+                      {/* Badge de Estado del Despacho */}
+                      <span style={{
+                        padding: '4px 8px',
+                        borderRadius: 8,
+                        fontSize: 11,
+                        fontWeight: 700,
+                        background: badge.bg,
+                        color: badge.color,
+                        border: `1px solid ${badge.border}`,
+                        whiteSpace: 'nowrap'
+                      }}>
+                        {badge.label}
+                      </span>
+                    </div>
+
+                    {/* Dirección y Ubicación */}
+                    <div style={{ background: '#f8fafc', padding: '8px 10px', borderRadius: 10, border: '1px solid #edf2f7' }}>
+                      <div style={{ fontSize: 12, color: '#334155', fontWeight: 600, display: 'flex', alignItems: 'flex-start', gap: 6 }}>
+                        <span>🏠</span>
+                        <span style={{ flex: 1, wordBreak: 'break-word' }}>
+                          {r.direccion_entrega || 'Sin dirección registrada'}
+                        </span>
+                      </div>
+                      {r.notas && (
+                        <div style={{ fontSize: 11.5, color: '#64748b', marginTop: 4, fontStyle: 'italic', paddingLeft: 20 }}>
+                          📝 Nota: {r.notas}
+                        </div>
+                      )}
+                    </div>
+
+                    {/* Botones de Acción Inmediata (Llamada, WhatsApp, Maps) */}
+                    <div style={{ display: 'grid', gridTemplateColumns: 'repeat(3, 1fr)', gap: 6 }}>
+                      {telLimpio ? (
+                        <>
+                          <a
+                            href={`tel:${telLimpio}`}
+                            style={{
+                              padding: '8px 4px',
+                              background: '#f1f5f9',
+                              border: '1px solid #cbd5e1',
+                              borderRadius: 8,
+                              color: '#0f172a',
+                              textDecoration: 'none',
+                              fontSize: 12,
+                              fontWeight: 700,
+                              textAlign: 'center',
+                              display: 'flex',
+                              alignItems: 'center',
+                              justifyContent: 'center',
+                              gap: 4
+                            }}
+                          >
+                            📞 Llamar
+                          </a>
+                          <a
+                            href={`https://wa.me/${telLimpio}`}
+                            target="_blank"
+                            rel="noopener noreferrer"
+                            style={{
+                              padding: '8px 4px',
+                              background: '#22c55e',
+                              border: 'none',
+                              borderRadius: 8,
+                              color: '#ffffff',
+                              textDecoration: 'none',
+                              fontSize: 12,
+                              fontWeight: 700,
+                              textAlign: 'center',
+                              display: 'flex',
+                              alignItems: 'center',
+                              justifyContent: 'center',
+                              gap: 4
+                            }}
+                          >
+                            💬 WhatsApp
+                          </a>
+                        </>
+                      ) : (
+                        <div style={{ gridColumn: 'span 2', textAlign: 'center', fontSize: 11, color: '#94a3b8', padding: 8 }}>
+                          Sin teléfono de contacto
+                        </div>
+                      )}
+
+                      <a
+                        href={`https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(`${r.direccion_entrega || ''} ${r.provincia || ''} Panama`)}`}
+                        target="_blank"
+                        rel="noopener noreferrer"
+                        style={{
+                          padding: '8px 4px',
+                          background: '#0284c7',
+                          border: 'none',
+                          borderRadius: 8,
+                          color: '#ffffff',
+                          textDecoration: 'none',
+                          fontSize: 12,
+                          fontWeight: 700,
+                          textAlign: 'center',
+                          display: 'flex',
+                          alignItems: 'center',
+                          justifyContent: 'center',
+                          gap: 4
+                        }}
+                      >
+                        📍 Maps
+                      </a>
+                    </div>
+
+                    {/* Resumen de Artículos y Responsables Asignados */}
+                    <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', fontSize: 11.5, color: '#475569', borderTop: '1px solid #f1f5f9', paddingTop: 8 }}>
+                      <div>
+                        📦 <strong>{itemsCount}</strong> artículos totales
+                      </div>
+                      <button
+                        type="button"
+                        onClick={() => setModalHistorial(r)}
+                        style={{
+                          background: 'transparent',
+                          border: 'none',
+                          color: '#0284c7',
+                          fontWeight: 700,
+                          fontSize: 11.5,
+                          cursor: 'pointer',
+                          textDecoration: 'underline'
+                        }}
+                      >
+                        📜 Ver Historial ({r.historial_despacho?.length || 0})
+                      </button>
+                    </div>
+
+                    {/* BOTONES GRANDES TÁCTILES PARA LOS 3 PROCESOS */}
+                    <div style={{ marginTop: 2 }}>
+                      {estado === 'pendiente' && (
+                        <button
+                          onClick={() => abrirPasoChecklist(r, 'carga')}
+                          style={{
+                            width: '100%',
+                            padding: '12px',
+                            background: 'linear-gradient(135deg, #f59e0b 0%, #d97706 100%)',
+                            color: '#ffffff',
+                            border: 'none',
+                            borderRadius: 10,
+                            fontWeight: 800,
+                            fontSize: 13.5,
+                            cursor: 'pointer',
+                            display: 'flex',
+                            alignItems: 'center',
+                            justifyContent: 'center',
+                            gap: 8,
+                            boxShadow: '0 4px 10px rgba(217, 119, 6, 0.25)'
+                          }}
+                        >
+                          📦 1. CARGA EN BODEGA (Abrir Checklist)
+                        </button>
+                      )}
+
+                      {estado === 'cargado' && (
+                        <button
+                          onClick={() => abrirPasoChecklist(r, 'entrega')}
+                          style={{
+                            width: '100%',
+                            padding: '12px',
+                            background: 'linear-gradient(135deg, #0284c7 0%, #0369a1 100%)',
+                            color: '#ffffff',
+                            border: 'none',
+                            borderRadius: 10,
+                            fontWeight: 800,
+                            fontSize: 13.5,
+                            cursor: 'pointer',
+                            display: 'flex',
+                            alignItems: 'center',
+                            justifyContent: 'center',
+                            gap: 8,
+                            boxShadow: '0 4px 10px rgba(3, 105, 161, 0.25)'
+                          }}
+                        >
+                          🚚 2. CONFIRMAR ENTREGA AL CLIENTE
+                        </button>
+                      )}
+
+                      {estado === 'entregado' && (
+                        <button
+                          onClick={() => abrirPasoChecklist(r, 'retiro')}
+                          style={{
+                            width: '100%',
+                            padding: '12px',
+                            background: 'linear-gradient(135deg, #10b981 0%, #059669 100%)',
+                            color: '#ffffff',
+                            border: 'none',
+                            borderRadius: 10,
+                            fontWeight: 800,
+                            fontSize: 13.5,
+                            cursor: 'pointer',
+                            display: 'flex',
+                            alignItems: 'center',
+                            justifyContent: 'center',
+                            gap: 8,
+                            boxShadow: '0 4px 10px rgba(5, 150, 105, 0.25)'
+                          }}
+                        >
+                          🔄 3. REALIZAR RETIRO / RECOGIDA
+                        </button>
+                      )}
+
+                      {(estado === 'retirado' || estado === 'retirado_con_faltantes') && (
+                        <div style={{
+                          padding: '10px',
+                          borderRadius: 10,
+                          background: estado === 'retirado' ? '#f0fdf4' : '#fef2f2',
+                          border: `1px solid ${estado === 'retirado' ? '#bbf7d0' : '#fecaca'}`,
+                          textAlign: 'center',
+                          fontSize: 12.5,
+                          fontWeight: 700,
+                          color: estado === 'retirado' ? '#166534' : '#991b1b'
+                        }}>
+                          {estado === 'retirado' ? '✅ Proceso de Retiro Completado al 100%' : '⚠️ Retiro registrado con reporte de piezas faltantes'}
+                        </div>
+                      )}
+                    </div>
+                  </div>
+                );
+              })}
+            </div>
+          )}
+        </main>
+      </div>
+
+      {/* MODAL CHECKLIST TÁCTIL (Paso 1: Carga, Paso 2: Entrega, Paso 3: Retiro) */}
+      {modalChecklist && (
+        <div style={{
+          position: 'fixed',
+          inset: 0,
+          background: 'rgba(15, 23, 42, 0.75)',
+          backdropFilter: 'blur(3px)',
+          display: 'flex',
+          alignItems: 'center',
+          justifyContent: 'center',
+          zIndex: 100,
+          padding: '1rem'
+        }}>
+          <div style={{
+            background: '#ffffff',
+            borderRadius: 20,
+            width: '100%',
+            maxWidth: 520,
+            maxHeight: '92vh',
+            display: 'flex',
+            flexDirection: 'column',
+            boxShadow: '0 25px 50px -12px rgba(0,0,0,0.25)',
+            overflow: 'hidden'
+          }}>
+            {/* Header Modal */}
+            <div style={{
+              padding: '1.25rem 1rem',
+              background: modalChecklist.tipo_proceso === 'carga'
+                ? '#f59e0b'
+                : modalChecklist.tipo_proceso === 'entrega'
+                  ? '#0284c7'
+                  : '#10b981',
+              color: '#ffffff'
+            }}>
+              <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
+                <span style={{ fontSize: 11, fontWeight: 800, textTransform: 'uppercase', letterSpacing: '0.05em' }}>
+                  {modalChecklist.tipo_proceso === 'carga' && '📦 Paso 1 de 3: Salida de Bodega'}
+                  {modalChecklist.tipo_proceso === 'entrega' && '🚚 Paso 2 de 3: Entrega en Destino'}
+                  {modalChecklist.tipo_proceso === 'retiro' && '🔄 Paso 3 de 3: Retiro y Devolución'}
+                </span>
+                <button
+                  onClick={() => setModalChecklist(null)}
+                  style={{ background: 'transparent', border: 'none', color: '#ffffff', fontSize: 18, cursor: 'pointer', fontWeight: 800 }}
+                >
+                  ✕
+                </button>
+              </div>
+
+              <h2 style={{ margin: '4px 0 0 0', fontSize: '1.25rem', fontWeight: 800 }}>
+                {modalChecklist.reserva.nombre_cliente}
+              </h2>
+              <div style={{ fontSize: 12, opacity: 0.9 }}>
+                Reserva #{modalChecklist.reserva.id.slice(0, 8).toUpperCase()} • {modalChecklist.reserva.provincia || 'Panamá'}
+              </div>
+            </div>
+
+            {/* Aviso informativo de Validación */}
+            <div style={{ background: '#f8fafc', padding: '10px 14px', borderBottom: '1px solid #e2e8f0', display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
+              <div style={{ fontSize: 12, color: '#334155', fontWeight: 600 }}>
+                {itemsChecklist.filter(it => it.verificado).length} de {itemsChecklist.length} artículos con gancho
+              </div>
+              <div style={{ display: 'flex', gap: 6 }}>
+                <button
+                  type="button"
+                  onClick={() => marcarTodos(true)}
+                  style={{
+                    padding: '4px 8px',
+                    borderRadius: 6,
+                    border: '1px solid #cbd5e1',
+                    background: '#fff',
+                    fontSize: 11,
+                    fontWeight: 700,
+                    color: '#0284c7',
+                    cursor: 'pointer'
+                  }}
+                >
+                  ✓ Marcar Todos
+                </button>
+                <button
+                  type="button"
+                  onClick={() => marcarTodos(false)}
+                  style={{
+                    padding: '4px 8px',
+                    borderRadius: 6,
+                    border: '1px solid #cbd5e1',
+                    background: '#fff',
+                    fontSize: 11,
+                    fontWeight: 700,
+                    color: '#64748b',
+                    cursor: 'pointer'
+                  }}
+                >
+                  Desmarcar
+                </button>
+              </div>
+            </div>
+
+            {/* Lista con scroll de artículos */}
+            <div style={{ padding: '1rem', overflowY: 'auto', flex: 1, display: 'flex', flexDirection: 'column', gap: 8 }}>
+              {itemsChecklist.map((it) => (
+                <div
+                  key={it.id}
+                  onClick={() => toggleCheckItem(it.id)}
+                  style={{
+                    display: 'flex',
+                    alignItems: 'center',
+                    gap: 12,
+                    padding: '12px 14px',
+                    borderRadius: 12,
+                    border: `2px solid ${it.verificado ? '#22c55e' : '#e2e8f0'}`,
+                    background: it.verificado ? '#f0fdf4' : '#ffffff',
+                    cursor: 'pointer',
+                    userSelect: 'none',
+                    transition: 'all 0.15s ease'
+                  }}
+                >
+                  {/* Gancho / Checkbox Táctil Grande */}
+                  <div style={{
+                    width: 32,
+                    height: 32,
+                    borderRadius: 8,
+                    border: `2px solid ${it.verificado ? '#22c55e' : '#cbd5e1'}`,
+                    background: it.verificado ? '#22c55e' : '#ffffff',
+                    display: 'flex',
+                    alignItems: 'center',
+                    justifyContent: 'center',
+                    color: '#ffffff',
+                    fontSize: 18,
+                    fontWeight: 800,
+                    flexShrink: 0
+                  }}>
+                    {it.verificado ? '✓' : ''}
+                  </div>
+
+                  {/* Nombre y Cantidad */}
+                  <div style={{ flex: 1 }}>
+                    <div style={{ fontSize: 13.5, fontWeight: 700, color: it.verificado ? '#166534' : '#1e293b' }}>
+                      {it.nombre}
+                    </div>
+                    {it.combo_nombre && (
+                      <div style={{ fontSize: 11, color: '#64748b' }}>
+                        Incluido en: {it.combo_nombre}
+                      </div>
+                    )}
+                  </div>
+
+                  {/* Badge Cantidad Grande */}
+                  <div style={{
+                    background: it.verificado ? '#dcfce7' : '#f1f5f9',
+                    color: it.verificado ? '#15803d' : '#334155',
+                    padding: '6px 12px',
+                    borderRadius: 8,
+                    fontSize: 14,
+                    fontWeight: 800
+                  }}>
+                    x{it.cantidad}
+                  </div>
+                </div>
+              ))}
+
+              {/* Campo de Observaciones */}
+              <div style={{ marginTop: 8 }}>
+                <label style={{ display: 'block', fontSize: 12, fontWeight: 700, color: '#475569', marginBottom: 4 }}>
+                  Observaciones o novedades del proceso (opcional):
+                </label>
+                <textarea
+                  rows={2}
+                  value={observaciones}
+                  onChange={e => setObservaciones(e.target.value)}
+                  placeholder="Ej. Todo el mobiliario verificado sin daños..."
+                  style={{
+                    width: '100%',
+                    padding: '8px 10px',
+                    borderRadius: 8,
+                    border: '1px solid #cbd5e1',
+                    fontSize: 12.5,
+                    boxSizing: 'border-box'
+                  }}
+                />
+              </div>
+            </div>
+
+            {/* Footer con Botón de Confirmación Estricta */}
+            <div style={{ padding: '12px 16px', background: '#f8fafc', borderTop: '1px solid #e2e8f0', display: 'flex', gap: 10 }}>
+              <button
+                type="button"
+                onClick={() => setModalChecklist(null)}
+                style={{
+                  flex: 1,
+                  padding: '12px',
+                  borderRadius: 10,
+                  border: '1px solid #cbd5e1',
+                  background: '#ffffff',
+                  color: '#475569',
+                  fontWeight: 700,
+                  fontSize: 13,
+                  cursor: 'pointer'
+                }}
+              >
+                Cancelar
+              </button>
+              <button
+                type="button"
+                onClick={confirmarPaso}
+                disabled={enviandoPaso}
+                style={{
+                  flex: 2,
+                  padding: '12px',
+                  borderRadius: 10,
+                  border: 'none',
+                  background: modalChecklist.tipo_proceso === 'carga'
+                    ? '#d97706'
+                    : modalChecklist.tipo_proceso === 'entrega'
+                      ? '#0284c7'
+                      : '#059669',
+                  color: '#ffffff',
+                  fontWeight: 800,
+                  fontSize: 13.5,
+                  cursor: enviandoPaso ? 'not-allowed' : 'pointer',
+                  boxShadow: '0 4px 10px rgba(0,0,0,0.15)'
+                }}
+              >
+                {enviandoPaso ? 'Guardando...' : `Confirmar ${modalChecklist.tipo_proceso.toUpperCase()}`}
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* MODAL HISTORIAL DE PROCESOS (Carga, Entrega, Retiro) */}
+      {modalHistorial && (
+        <div style={{
+          position: 'fixed',
+          inset: 0,
+          background: 'rgba(15, 23, 42, 0.75)',
+          backdropFilter: 'blur(3px)',
+          display: 'flex',
+          alignItems: 'center',
+          justifyContent: 'center',
+          zIndex: 100,
+          padding: '1rem'
+        }}>
+          <div style={{
+            background: '#ffffff',
+            borderRadius: 20,
+            width: '100%',
+            maxWidth: 520,
+            maxHeight: '90vh',
+            display: 'flex',
+            flexDirection: 'column',
+            boxShadow: '0 25px 50px -12px rgba(0,0,0,0.25)',
+            overflow: 'hidden'
+          }}>
+            <div style={{ padding: '1.25rem 1rem', background: '#0f172a', color: '#ffffff', display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
+              <div>
+                <h3 style={{ margin: 0, fontSize: '1.15rem', fontWeight: 800 }}>
+                  📜 Historial de Procesos
+                </h3>
+                <div style={{ fontSize: 12, color: '#94a3b8' }}>
+                  {modalHistorial.nombre_cliente} (#{modalHistorial.id.slice(0, 8).toUpperCase()})
+                </div>
+              </div>
+              <button
+                onClick={() => setModalHistorial(null)}
+                style={{ background: 'transparent', border: 'none', color: '#ffffff', fontSize: 18, cursor: 'pointer', fontWeight: 800 }}
+              >
+                ✕
+              </button>
+            </div>
+
+            <div style={{ padding: '1rem', overflowY: 'auto', flex: 1 }}>
+              {(!modalHistorial.historial_despacho || modalHistorial.historial_despacho.length === 0) ? (
+                <div style={{ textAlign: 'center', padding: '2rem 1rem', color: '#64748b' }}>
+                  <div style={{ fontSize: 28, marginBottom: 6 }}>⏳</div>
+                  <p style={{ margin: 0, fontWeight: 600 }}>Aún no se han registrado procesos para esta reserva.</p>
+                </div>
+              ) : (
+                <div style={{ display: 'flex', flexDirection: 'column', gap: 12 }}>
+                  {modalHistorial.historial_despacho.map((h, i) => {
+                    const esCarga = h.tipo_proceso === 'carga';
+                    const esEntrega = h.tipo_proceso === 'entrega';
+                    const esRetiro = h.tipo_proceso === 'retiro';
+                    const fechaStr = new Date(h.fecha_hora).toLocaleString('es-PA');
+
+                    return (
+                      <div
+                        key={h.id || i}
+                        style={{
+                          background: '#f8fafc',
+                          border: '1px solid #e2e8f0',
+                          borderRadius: 12,
+                          padding: '12px'
+                        }}
+                      >
+                        <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 4 }}>
+                          <span style={{
+                            padding: '3px 8px',
+                            borderRadius: 6,
+                            fontSize: 11,
+                            fontWeight: 800,
+                            textTransform: 'uppercase',
+                            background: esCarga ? '#fef3c7' : esEntrega ? '#e0f2fe' : '#dcfce7',
+                            color: esCarga ? '#b45309' : esEntrega ? '#0369a1' : '#15803d'
+                          }}>
+                            {esCarga ? '📦 1. CARGA' : esEntrega ? '🚚 2. ENTREGA' : '🔄 3. RETIRO'}
+                          </span>
+                          <span style={{ fontSize: 11, color: '#64748b', fontWeight: 600 }}>
+                            {fechaStr}
+                          </span>
+                        </div>
+
+                        <div style={{ fontSize: 12.5, fontWeight: 700, color: '#1e293b', marginTop: 4 }}>
+                          Responsable: {h.usuario_nombre || 'Usuario'}
+                        </div>
+
+                        {h.observaciones && (
+                          <div style={{ fontSize: 12, color: '#475569', marginTop: 4, background: '#fff', padding: '6px 8px', borderRadius: 6, border: '1px solid #edf2f7' }}>
+                            Nota: {h.observaciones}
+                          </div>
+                        )}
+
+                        {h.faltantes && Array.isArray(h.faltantes) && h.faltantes.length > 0 && (
+                          <div style={{ marginTop: 6, padding: '8px', background: '#fee2e2', border: '1px solid #fecaca', borderRadius: 6 }}>
+                            <div style={{ fontSize: 11.5, fontWeight: 800, color: '#b91c1c' }}>
+                              ⚠️ REPORTE DE FALTANTES / PÉRDIDAS:
+                            </div>
+                            <ul style={{ margin: '4px 0 0 16px', padding: 0, fontSize: 11.5, color: '#991b1b' }}>
+                              {h.faltantes.map((f, fIdx) => (
+                                <li key={fIdx}>
+                                  {f.nombre}: faltaron {f.faltante || f.cantidad_esperada} unidades
+                                </li>
+                              ))}
+                            </ul>
+                          </div>
+                        )}
+                      </div>
+                    );
+                  })}
+                </div>
+              )}
+            </div>
+
+            <div style={{ padding: '10px 16px', background: '#f8fafc', borderTop: '1px solid #e2e8f0', textAlign: 'right' }}>
+              <button
+                type="button"
+                onClick={() => setModalHistorial(null)}
+                style={{
+                  padding: '8px 16px',
+                  borderRadius: 8,
+                  border: '1px solid #cbd5e1',
+                  background: '#ffffff',
+                  color: '#475569',
+                  fontWeight: 700,
+                  fontSize: 12.5,
+                  cursor: 'pointer'
+                }}
+              >
+                Cerrar
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+    </div>
+  );
+}

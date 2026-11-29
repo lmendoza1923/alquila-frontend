@@ -13,6 +13,7 @@ import MisReservas from './pages/MisReservas';
 import AdminPanel from './pages/AdminPanel';
 import FormularioCliente from './pages/FormularioCliente';
 import ContratoPublico from './pages/ContratoPublico';
+import DespachoApp from './pages/DespachoApp';
 
 // Iconos vectoriales SVG modernos
 const NavIcon = ({ name, size = 18, color = 'currentColor' }) => {
@@ -147,6 +148,12 @@ function Navbar({ isMobile, mobileMenuOpen, setMobileMenuOpen }) {
   const location = useLocation();
   const [nuevosClientes, setNuevosClientes] = useState(0);
 
+  // Si estamos en la app de despacho o si es un usuario repartidor, no mostrar la barra tradicional para dejar la app limpia
+  const esRutaDespacho = location.pathname.startsWith('/despacho') || location.pathname.startsWith('/repartidor') || user?.rol === 'repartidor';
+  if (esRutaDespacho) {
+    return null;
+  }
+
   const cargarNuevosClientes = useCallback(() => {
     if (user?.rol === 'admin') {
       api.get('/clientes/nuevos-count')
@@ -237,6 +244,11 @@ function Navbar({ isMobile, mobileMenuOpen, setMobileMenuOpen }) {
           <Link to="/admin?tab=entregas" style={linkStyle(isActive('/admin', 'entregas'), true)} onClick={() => isMobile && setMobileMenuOpen(false)}>
             <NavIcon name="truck" color={isActive('/admin', 'entregas') ? '#818cf8' : '#94a3b8'} />
             <span>Entregas</span>
+          </Link>
+
+          <Link to="/despacho" style={linkStyle(isActive('/despacho'))} onClick={() => isMobile && setMobileMenuOpen(false)}>
+            <NavIcon name="truck" color={isActive('/despacho') ? '#818cf8' : '#94a3b8'} />
+            <span>App Despacho</span>
           </Link>
 
           <Link to="/admin?tab=clientes" style={linkStyle(isActive('/admin', 'clientes'), true)} onClick={() => isMobile && setMobileMenuOpen(false)}>
@@ -626,6 +638,15 @@ function ProtectedRoute({ children }) {
   return user ? children : <Navigate to="/login" replace />;
 }
 
+function DespachoRoute({ children }) {
+  const { user } = useAuth();
+  if (!user) return <Navigate to="/login" replace />;
+  if (user.rol !== 'admin' && user.rol !== 'repartidor') {
+    return <Navigate to="/" replace />;
+  }
+  return children;
+}
+
 function HomeRoute() {
   const { user } = useAuth();
   if (!user) {
@@ -633,6 +654,9 @@ function HomeRoute() {
   }
   if (user.rol === 'admin') {
     return <Navigate to="/admin" replace />;
+  }
+  if (user.rol === 'repartidor') {
+    return <Navigate to="/despacho" replace />;
   }
   return <Navigate to="/mis-reservas" replace />;
 }
@@ -650,7 +674,12 @@ function AppContent() {
   }, []);
 
   const isMobile = width < 768;
-  const esRutaPublica = location.pathname.startsWith('/formulario-cliente') || location.pathname.startsWith('/registro-cliente') || location.pathname.startsWith('/contrato/');
+  const esRutaPublica = location.pathname.startsWith('/formulario-cliente') || 
+                        location.pathname.startsWith('/registro-cliente') || 
+                        location.pathname.startsWith('/contrato/') ||
+                        location.pathname.startsWith('/despacho') ||
+                        location.pathname.startsWith('/repartidor') ||
+                        user?.rol === 'repartidor';
   const sidebarWidth = (user && !esRutaPublica) ? (isMobile ? '0px' : '260px') : '0px';
   const paddingTop = (user && !esRutaPublica && isMobile) ? '60px' : '0px';
 
@@ -676,6 +705,8 @@ function AppContent() {
           <Route path="/entregas" element={<AdminRoute><Navigate to="/admin?tab=entregas" replace /></AdminRoute>} />
           <Route path="/clientes" element={<AdminRoute><Navigate to="/admin?tab=clientes" replace /></AdminRoute>} />
           <Route path="/sucursales" element={<AdminRoute><Navigate to="/admin?tab=sucursales" replace /></AdminRoute>} />
+          <Route path="/despacho" element={<DespachoRoute><DespachoApp /></DespachoRoute>} />
+          <Route path="/repartidor" element={<DespachoRoute><DespachoApp /></DespachoRoute>} />
           <Route path="/formulario-cliente" element={<FormularioCliente />} />
           <Route path="/registro-cliente" element={<Navigate to="/formulario-cliente" replace />} />
           <Route path="/contrato/:id" element={<ContratoPublico />} />

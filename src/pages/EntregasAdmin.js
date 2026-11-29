@@ -1,5 +1,6 @@
-import React, { useState, useMemo } from 'react';
+import React, { useState, useMemo, useEffect, useCallback } from 'react';
 import toast from 'react-hot-toast';
+import api from '../api';
 
 // Nombres en español
 const dayNamesSpanish = ['Domingo', 'Lunes', 'Martes', 'Miércoles', 'Jueves', 'Viernes', 'Sábado'];
@@ -44,6 +45,98 @@ export default function EntregasAdmin({
   const [busqueda, setBusqueda] = useState('');
   const [checklist, setChecklist] = useState({}); // { [itemKey]: boolean }
   const [filtroTipoItem, setFiltroTipoItem] = useState('todos'); // 'todos' | 'mobiliario' | 'servicios'
+
+  // Estados de Despacho y Repartidores
+  const [repartidores, setRepartidores] = useState([]);
+  const [modalRepartidores, setModalRepartidores] = useState(false);
+  const [modalPerdidas, setModalPerdidas] = useState(false);
+  const [listaPerdidas, setListaPerdidas] = useState([]);
+  const [cargandoPerdidas, setCargandoPerdidas] = useState(false);
+  const [modalHistorialReserva, setModalHistorialReserva] = useState(null);
+  const [formRepartidor, setFormRepartidor] = useState({ id: null, nombre: '', email: '', password: '', telefono: '', activo: true });
+  const [guardandoRepartidor, setGuardandoRepartidor] = useState(false);
+  const [asignandoId, setAsignandoId] = useState(null);
+
+  const cargarRepartidores = useCallback(async () => {
+    try {
+      const res = await api.get('/despacho/repartidores');
+      setRepartidores(res.data || []);
+    } catch (e) {
+      console.error('Error cargando repartidores:', e);
+    }
+  }, []);
+
+  useEffect(() => {
+    cargarRepartidores();
+  }, [cargarRepartidores]);
+
+  const cargarReportePerdidas = async () => {
+    try {
+      setCargandoPerdidas(true);
+      const res = await api.get('/despacho/reporte-perdidas');
+      setListaPerdidas(res.data || []);
+      setModalPerdidas(true);
+    } catch (e) {
+      toast.error('Error al cargar reporte de pérdidas');
+    } finally {
+      setCargandoPerdidas(false);
+    }
+  };
+
+  const asignarRepartidores = async (reservaId, repartidorEntregaId, repartidorRetiroId) => {
+    try {
+      setAsignandoId(reservaId);
+      await api.put(`/despacho/reserva/${reservaId}/asignar`, {
+        repartidor_entrega_id: repartidorEntregaId || null,
+        repartidor_retiro_id: repartidorRetiroId || null
+      });
+      toast.success('Repartidor asignado correctamente');
+      if (onRefresh) onRefresh();
+    } catch (e) {
+      toast.error(e.response?.data?.error || 'Error al asignar repartidor');
+    } finally {
+      setAsignandoId(null);
+    }
+  };
+
+  const guardarRepartidor = async (e) => {
+    e.preventDefault();
+    if (!formRepartidor.nombre || !formRepartidor.email) {
+      toast.error('Nombre y correo son obligatorios');
+      return;
+    }
+    if (!formRepartidor.id && !formRepartidor.password) {
+      toast.error('La contraseña es obligatoria para nuevos repartidores');
+      return;
+    }
+    try {
+      setGuardandoRepartidor(true);
+      if (formRepartidor.id) {
+        await api.put(`/auth/repartidores/${formRepartidor.id}`, formRepartidor);
+        toast.success('Repartidor actualizado correctamente');
+      } else {
+        await api.post('/auth/repartidores', formRepartidor);
+        toast.success('Repartidor creado correctamente');
+      }
+      setFormRepartidor({ id: null, nombre: '', email: '', password: '', telefono: '', activo: true });
+      cargarRepartidores();
+    } catch (e) {
+      toast.error(e.response?.data?.error || 'Error al guardar repartidor');
+    } finally {
+      setGuardandoRepartidor(false);
+    }
+  };
+
+  const desactivarRepartidor = async (id) => {
+    if (!window.confirm('¿Deseas desactivar este repartidor?')) return;
+    try {
+      await api.delete(`/auth/repartidores/${id}`);
+      toast.success('Repartidor desactivado');
+      cargarRepartidores();
+    } catch (e) {
+      toast.error('Error al desactivar repartidor');
+    }
+  };
 
   const diaStr = formatYYYYMMDD(fechaRef);
   const todayStr = formatYYYYMMDD(new Date());
@@ -798,6 +891,75 @@ export default function EntregasAdmin({
             </button>
           )}
         </div>
+
+        {/* Acciones de Despacho y Repartidores */}
+        <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap' }}>
+          <a
+            href="/despacho"
+            target="_blank"
+            rel="noopener noreferrer"
+            style={{
+              padding: '6px 12px',
+              borderRadius: 7,
+              background: '#0284c7',
+              color: '#ffffff',
+              fontSize: 11,
+              fontWeight: 700,
+              textDecoration: 'none',
+              display: 'flex',
+              alignItems: 'center',
+              gap: 5
+            }}
+          >
+            <span>📱</span>
+            <span>App Despacho Móvil</span>
+          </a>
+
+          <button
+            type="button"
+            onClick={() => {
+              setFormRepartidor({ id: null, nombre: '', email: '', password: '', telefono: '', activo: true });
+              setModalRepartidores(true);
+            }}
+            style={{
+              padding: '6px 12px',
+              borderRadius: 7,
+              border: '1px solid #cbd5e1',
+              background: '#ffffff',
+              color: '#334155',
+              fontSize: 11,
+              fontWeight: 700,
+              cursor: 'pointer',
+              display: 'flex',
+              alignItems: 'center',
+              gap: 5
+            }}
+          >
+            <span>👥</span>
+            <span>Gestionar Repartidores ({repartidores.length})</span>
+          </button>
+
+          <button
+            type="button"
+            onClick={cargarReportePerdidas}
+            style={{
+              padding: '6px 12px',
+              borderRadius: 7,
+              border: '1px solid #fecaca',
+              background: '#fef2f2',
+              color: '#b91c1c',
+              fontSize: 11,
+              fontWeight: 700,
+              cursor: 'pointer',
+              display: 'flex',
+              alignItems: 'center',
+              gap: 5
+            }}
+          >
+            <span>⚠️</span>
+            <span>Reporte de Pérdidas</span>
+          </button>
+        </div>
       </div>
 
       {/* ── TARJETA RESUMEN KPI (MÉTRICAS DEL DÍA) ── */}
@@ -1354,6 +1516,127 @@ export default function EntregasAdmin({
                       </div>
                     )}
 
+                    {/* Control de Despacho y Asignación de Repartidores */}
+                    <div style={{
+                      background: '#f8fafc',
+                      borderRadius: 10,
+                      border: '1px solid #e2e8f0',
+                      padding: '10px',
+                      display: 'flex',
+                      flexDirection: 'column',
+                      gap: 8,
+                      marginTop: 4
+                    }}>
+                      <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
+                        <span style={{ fontSize: 11, fontWeight: 800, color: '#334155', display: 'flex', alignItems: 'center', gap: 4 }}>
+                          <span>🚚</span>
+                          <span>Estado Despacho:</span>
+                        </span>
+                        <span style={{
+                          padding: '2px 7px',
+                          borderRadius: 6,
+                          fontSize: 10.5,
+                          fontWeight: 700,
+                          background: r.estado_despacho === 'cargado' ? '#fef3c7'
+                            : r.estado_despacho === 'entregado' ? '#e0f2fe'
+                            : r.estado_despacho === 'retirado' ? '#dcfce7'
+                            : r.estado_despacho === 'retirado_con_faltantes' ? '#fee2e2'
+                            : '#f1f5f9',
+                          color: r.estado_despacho === 'cargado' ? '#b45309'
+                            : r.estado_despacho === 'entregado' ? '#0369a1'
+                            : r.estado_despacho === 'retirado' ? '#15803d'
+                            : r.estado_despacho === 'retirado_con_faltantes' ? '#b91c1c'
+                            : '#475569',
+                          border: '1px solid rgba(0,0,0,0.06)'
+                        }}>
+                          {r.estado_despacho === 'cargado' ? '📦 Cargado en Bodega'
+                            : r.estado_despacho === 'entregado' ? '🚚 Entregado al Cliente'
+                            : r.estado_despacho === 'retirado' ? '✅ Retirado Completo'
+                            : r.estado_despacho === 'retirado_con_faltantes' ? '⚠️ Retirado con Faltantes'
+                            : '⏳ Pendiente de Carga'}
+                        </span>
+                      </div>
+
+                      {/* Selectores de Repartidores para Carga/Entrega y Retiro por separado */}
+                      <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 6 }}>
+                        <div>
+                          <label style={{ display: 'block', fontSize: 10, fontWeight: 700, color: '#64748b', marginBottom: 2 }}>
+                            🚚 Carga y Entrega:
+                          </label>
+                          <select
+                            disabled={asignandoId === r.id}
+                            value={r.repartidor_entrega_id || ''}
+                            onChange={(e) => asignarRepartidores(r.id, e.target.value, r.repartidor_retiro_id)}
+                            style={{
+                              width: '100%',
+                              padding: '4px 6px',
+                              borderRadius: 6,
+                              border: '1px solid #cbd5e1',
+                              fontSize: 11,
+                              background: '#fff',
+                              color: '#0f172a'
+                            }}
+                          >
+                            <option value="">-- Sin asignar --</option>
+                            {repartidores.map(rep => (
+                              <option key={rep.id} value={rep.id}>
+                                {rep.nombre}
+                              </option>
+                            ))}
+                          </select>
+                        </div>
+
+                        <div>
+                          <label style={{ display: 'block', fontSize: 10, fontWeight: 700, color: '#64748b', marginBottom: 2 }}>
+                            🔄 Retiro:
+                          </label>
+                          <select
+                            disabled={asignandoId === r.id}
+                            value={r.repartidor_retiro_id || ''}
+                            onChange={(e) => asignarRepartidores(r.id, r.repartidor_entrega_id, e.target.value)}
+                            style={{
+                              width: '100%',
+                              padding: '4px 6px',
+                              borderRadius: 6,
+                              border: '1px solid #cbd5e1',
+                              fontSize: 11,
+                              background: '#fff',
+                              color: '#0f172a'
+                            }}
+                          >
+                            <option value="">-- Sin asignar --</option>
+                            {repartidores.map(rep => (
+                              <option key={rep.id} value={rep.id}>
+                                {rep.nombre}
+                              </option>
+                            ))}
+                          </select>
+                        </div>
+                      </div>
+
+                      {/* Enlace para ver Historial de los 3 pasos */}
+                      <button
+                        type="button"
+                        onClick={() => setModalHistorialReserva(r)}
+                        style={{
+                          background: '#fff',
+                          border: '1px solid #cbd5e1',
+                          borderRadius: 6,
+                          padding: '4px 8px',
+                          fontSize: 11,
+                          fontWeight: 600,
+                          color: '#0284c7',
+                          cursor: 'pointer',
+                          display: 'flex',
+                          alignItems: 'center',
+                          justifyContent: 'center',
+                          gap: 4
+                        }}
+                      >
+                        📜 Ver Historial de 3 Pasos ({r.despacho_historial?.length || 0})
+                      </button>
+                    </div>
+
                     {/* Botones de acción individual */}
                     <div style={{ display: 'flex', gap: 6, marginTop: 'auto', paddingTop: 6, borderTop: '1px solid #f1f5f9' }}>
                       {generarHojaEntregaPDF && (
@@ -1459,6 +1742,462 @@ export default function EntregasAdmin({
               </button>
             </div>
           )}
+        </div>
+      )}
+
+      {/* ── MODAL 1: GESTIÓN DE REPARTIDORES ── */}
+      {modalRepartidores && (
+        <div style={{
+          position: 'fixed',
+          inset: 0,
+          background: 'rgba(15, 23, 42, 0.75)',
+          backdropFilter: 'blur(3px)',
+          display: 'flex',
+          alignItems: 'center',
+          justifyContent: 'center',
+          zIndex: 1000,
+          padding: '1rem'
+        }}>
+          <div style={{
+            background: '#ffffff',
+            borderRadius: 16,
+            width: '100%',
+            maxWidth: 620,
+            maxHeight: '90vh',
+            display: 'flex',
+            flexDirection: 'column',
+            boxShadow: '0 25px 50px -12px rgba(0,0,0,0.25)',
+            overflow: 'hidden'
+          }}>
+            <div style={{ padding: '1.25rem 1.5rem', background: '#0f172a', color: '#ffffff', display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
+              <div>
+                <h3 style={{ margin: 0, fontSize: '1.15rem', fontWeight: 800 }}>
+                  👥 Gestión de Repartidores & Despachadores
+                </h3>
+                <p style={{ margin: '2px 0 0 0', fontSize: 12, color: '#94a3b8' }}>
+                  Crea y administra el personal para la app de entregas y retiros
+                </p>
+              </div>
+              <button
+                onClick={() => setModalRepartidores(false)}
+                style={{ background: 'transparent', border: 'none', color: '#ffffff', fontSize: 18, cursor: 'pointer', fontWeight: 800 }}
+              >
+                ✕
+              </button>
+            </div>
+
+            <div style={{ padding: '1.25rem 1.5rem', overflowY: 'auto', flex: 1, display: 'flex', flexDirection: 'column', gap: 16 }}>
+              {/* Formulario Crear/Editar Repartidor */}
+              <form onSubmit={guardarRepartidor} style={{ background: '#f8fafc', padding: '14px', borderRadius: 12, border: '1px solid #e2e8f0' }}>
+                <div style={{ fontSize: 13, fontWeight: 800, color: '#1e293b', marginBottom: 10 }}>
+                  {formRepartidor.id ? '✏️ Editar Repartidor' : '➕ Nuevo Repartidor'}
+                </div>
+
+                <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 10, marginBottom: 10 }}>
+                  <div>
+                    <label style={{ display: 'block', fontSize: 11, fontWeight: 700, color: '#475569', marginBottom: 3 }}>
+                      Nombre Completo *
+                    </label>
+                    <input
+                      type="text"
+                      required
+                      placeholder="Ej. Juan Pérez"
+                      value={formRepartidor.nombre}
+                      onChange={e => setFormRepartidor({ ...formRepartidor, nombre: e.target.value })}
+                      style={{ width: '100%', padding: '7px 10px', borderRadius: 6, border: '1px solid #cbd5e1', fontSize: 12, boxSizing: 'border-box' }}
+                    />
+                  </div>
+
+                  <div>
+                    <label style={{ display: 'block', fontSize: 11, fontWeight: 700, color: '#475569', marginBottom: 3 }}>
+                      Correo Electrónico (Login) *
+                    </label>
+                    <input
+                      type="email"
+                      required
+                      placeholder="repartidor@empresa.com"
+                      value={formRepartidor.email}
+                      onChange={e => setFormRepartidor({ ...formRepartidor, email: e.target.value })}
+                      style={{ width: '100%', padding: '7px 10px', borderRadius: 6, border: '1px solid #cbd5e1', fontSize: 12, boxSizing: 'border-box' }}
+                    />
+                  </div>
+
+                  <div>
+                    <label style={{ display: 'block', fontSize: 11, fontWeight: 700, color: '#475569', marginBottom: 3 }}>
+                      Teléfono de Contacto
+                    </label>
+                    <input
+                      type="text"
+                      placeholder="6000-0000"
+                      value={formRepartidor.telefono}
+                      onChange={e => setFormRepartidor({ ...formRepartidor, telefono: e.target.value })}
+                      style={{ width: '100%', padding: '7px 10px', borderRadius: 6, border: '1px solid #cbd5e1', fontSize: 12, boxSizing: 'border-box' }}
+                    />
+                  </div>
+
+                  <div>
+                    <label style={{ display: 'block', fontSize: 11, fontWeight: 700, color: '#475569', marginBottom: 3 }}>
+                      {formRepartidor.id ? 'Nueva Contraseña (opcional)' : 'Contraseña *'}
+                    </label>
+                    <input
+                      type="password"
+                      required={!formRepartidor.id}
+                      placeholder={formRepartidor.id ? 'Dejar en blanco para no cambiar' : 'Mínimo 6 caracteres'}
+                      value={formRepartidor.password}
+                      onChange={e => setFormRepartidor({ ...formRepartidor, password: e.target.value })}
+                      style={{ width: '100%', padding: '7px 10px', borderRadius: 6, border: '1px solid #cbd5e1', fontSize: 12, boxSizing: 'border-box' }}
+                    />
+                  </div>
+                </div>
+
+                <div style={{ display: 'flex', justifyContent: 'flex-end', gap: 8 }}>
+                  {formRepartidor.id && (
+                    <button
+                      type="button"
+                      onClick={() => setFormRepartidor({ id: null, nombre: '', email: '', password: '', telefono: '', activo: true })}
+                      style={{ padding: '6px 12px', borderRadius: 6, border: '1px solid #cbd5e1', background: '#fff', fontSize: 11.5, fontWeight: 600, cursor: 'pointer' }}
+                    >
+                      Cancelar Edición
+                    </button>
+                  )}
+                  <button
+                    type="submit"
+                    disabled={guardandoRepartidor}
+                    style={{
+                      padding: '7px 16px',
+                      borderRadius: 6,
+                      border: 'none',
+                      background: '#0284c7',
+                      color: '#fff',
+                      fontSize: 12,
+                      fontWeight: 700,
+                      cursor: guardandoRepartidor ? 'not-allowed' : 'pointer'
+                    }}
+                  >
+                    {guardandoRepartidor ? 'Guardando...' : formRepartidor.id ? 'Actualizar Repartidor' : 'Crear Repartidor'}
+                  </button>
+                </div>
+              </form>
+
+              {/* Lista de Repartidores Registrados */}
+              <div>
+                <div style={{ fontSize: 12.5, fontWeight: 800, color: '#1e293b', marginBottom: 8 }}>
+                  Repartidores Registrados ({repartidores.length})
+                </div>
+
+                {repartidores.length === 0 ? (
+                  <div style={{ textAlign: 'center', padding: '1.5rem', background: '#f8fafc', borderRadius: 8, color: '#64748b', fontSize: 12 }}>
+                    No hay repartidores registrados todavía. Crea uno arriba para empezar a asignarle entregas.
+                  </div>
+                ) : (
+                  <div style={{ display: 'flex', flexDirection: 'column', gap: 6 }}>
+                    {repartidores.map(rep => (
+                      <div
+                        key={rep.id}
+                        style={{
+                          background: '#fff',
+                          border: '1px solid #e2e8f0',
+                          borderRadius: 8,
+                          padding: '10px 12px',
+                          display: 'flex',
+                          justifyContent: 'space-between',
+                          alignItems: 'center'
+                        }}
+                      >
+                        <div>
+                          <div style={{ fontWeight: 700, fontSize: 13, color: '#0f172a' }}>
+                            {rep.nombre} {rep.rol === 'admin' && <span style={{ fontSize: 10, background: '#e0e7ff', color: '#4338ca', padding: '1px 5px', borderRadius: 4 }}>Admin</span>}
+                          </div>
+                          <div style={{ fontSize: 11, color: '#64748b' }}>
+                            📧 {rep.email} {rep.telefono ? `• 📞 ${rep.telefono}` : ''}
+                          </div>
+                        </div>
+
+                        <div style={{ display: 'flex', gap: 6 }}>
+                          <button
+                            type="button"
+                            onClick={() => setFormRepartidor({ id: rep.id, nombre: rep.nombre, email: rep.email, password: '', telefono: rep.telefono || '', activo: rep.activo })}
+                            style={{ padding: '4px 8px', borderRadius: 6, border: '1px solid #cbd5e1', background: '#f8fafc', fontSize: 11, fontWeight: 600, cursor: 'pointer' }}
+                          >
+                            ✏️ Editar
+                          </button>
+                          {rep.rol !== 'admin' && (
+                            <button
+                              type="button"
+                              onClick={() => desactivarRepartidor(rep.id)}
+                              style={{ padding: '4px 8px', borderRadius: 6, border: '1px solid #fecaca', background: '#fef2f2', color: '#b91c1c', fontSize: 11, fontWeight: 600, cursor: 'pointer' }}
+                            >
+                              Desactivar
+                            </button>
+                          )}
+                        </div>
+                      </div>
+                    ))}
+                  </div>
+                )}
+              </div>
+            </div>
+
+            <div style={{ padding: '10px 1.5rem', background: '#f8fafc', borderTop: '1px solid #e2e8f0', textAlign: 'right' }}>
+              <button
+                type="button"
+                onClick={() => setModalRepartidores(false)}
+                style={{ padding: '7px 16px', borderRadius: 6, border: '1px solid #cbd5e1', background: '#fff', fontSize: 12, fontWeight: 700, cursor: 'pointer' }}
+              >
+                Cerrar
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* ── MODAL 2: REPORTE DE PÉRDIDAS Y MOBILIARIO FALTANTE ── */}
+      {modalPerdidas && (
+        <div style={{
+          position: 'fixed',
+          inset: 0,
+          background: 'rgba(15, 23, 42, 0.75)',
+          backdropFilter: 'blur(3px)',
+          display: 'flex',
+          alignItems: 'center',
+          justifyContent: 'center',
+          zIndex: 1000,
+          padding: '1rem'
+        }}>
+          <div style={{
+            background: '#ffffff',
+            borderRadius: 16,
+            width: '100%',
+            maxWidth: 750,
+            maxHeight: '90vh',
+            display: 'flex',
+            flexDirection: 'column',
+            boxShadow: '0 25px 50px -12px rgba(0,0,0,0.25)',
+            overflow: 'hidden'
+          }}>
+            <div style={{ padding: '1.25rem 1.5rem', background: '#991b1b', color: '#ffffff', display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
+              <div>
+                <h3 style={{ margin: 0, fontSize: '1.15rem', fontWeight: 800, display: 'flex', alignItems: 'center', gap: 6 }}>
+                  ⚠️ Reporte de Pérdidas y Mobiliario Faltante
+                </h3>
+                <p style={{ margin: '2px 0 0 0', fontSize: 12, color: '#fecaca' }}>
+                  Auditoría completa de discrepancias detectadas durante los retiros
+                </p>
+              </div>
+              <button
+                onClick={() => setModalPerdidas(false)}
+                style={{ background: 'transparent', border: 'none', color: '#ffffff', fontSize: 18, cursor: 'pointer', fontWeight: 800 }}
+              >
+                ✕
+              </button>
+            </div>
+
+            <div style={{ padding: '1.25rem 1.5rem', overflowY: 'auto', flex: 1 }}>
+              {cargandoPerdidas ? (
+                <div style={{ textAlign: 'center', padding: '2rem', color: '#64748b' }}>Cargando reporte de pérdidas...</div>
+              ) : listaPerdidas.length === 0 ? (
+                <div style={{ textAlign: 'center', padding: '3rem 1rem', background: '#f0fdf4', borderRadius: 12, border: '1px solid #bbf7d0' }}>
+                  <div style={{ fontSize: 32, marginBottom: 8 }}>🎉✅</div>
+                  <h4 style={{ margin: '0 0 4px 0', color: '#166534', fontSize: 15 }}>No hay pérdidas de mobiliario registradas</h4>
+                  <p style={{ margin: 0, color: '#15803d', fontSize: 12 }}>
+                    Todos los retiros confirmados hasta el momento se han devuelto al 100% completos.
+                  </p>
+                </div>
+              ) : (
+                <div style={{ display: 'flex', flexDirection: 'column', gap: 12 }}>
+                  {listaPerdidas.map((item, idx) => (
+                    <div
+                      key={item.historial_id || idx}
+                      style={{
+                        background: '#fff',
+                        border: '1px solid #fecaca',
+                        borderRadius: 10,
+                        padding: '12px 14px',
+                        boxShadow: '0 2px 4px rgba(185, 28, 28, 0.05)'
+                      }}
+                    >
+                      <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', marginBottom: 6 }}>
+                        <div>
+                          <div style={{ fontWeight: 800, fontSize: 13.5, color: '#0f172a' }}>
+                            {item.nombre_cliente} {item.alias_cliente ? `(${item.alias_cliente})` : ''}
+                          </div>
+                          <div style={{ fontSize: 11, color: '#64748b' }}>
+                            Reserva #{item.reserva_id.slice(0, 8).toUpperCase()} • 📍 {item.provincia || 'Panamá'}
+                          </div>
+                        </div>
+                        <span style={{ fontSize: 11, color: '#64748b', fontWeight: 600 }}>
+                          {new Date(item.fecha_hora).toLocaleString('es-PA')}
+                        </span>
+                      </div>
+
+                      <div style={{ background: '#fef2f2', padding: '8px 10px', borderRadius: 8, marginBottom: 6 }}>
+                        <div style={{ fontSize: 11, fontWeight: 800, color: '#b91c1c', marginBottom: 3 }}>
+                          Artículos Faltantes / Perdidos:
+                        </div>
+                        <ul style={{ margin: 0, paddingLeft: 18, fontSize: 11.5, color: '#991b1b' }}>
+                          {(item.faltantes || []).map((f, fIdx) => (
+                            <li key={fIdx}>
+                              <strong>{f.nombre}</strong>: faltaron <strong>{f.faltante || f.cantidad_esperada}</strong> unidades
+                            </li>
+                          ))}
+                        </ul>
+                      </div>
+
+                      <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 8, fontSize: 11, color: '#475569', background: '#f8fafc', padding: '6px 10px', borderRadius: 6 }}>
+                        <div>🚚 <strong>Entregó:</strong> {item.entregado_por || 'No asignado'}</div>
+                        <div>🔄 <strong>Retiró:</strong> {item.retirado_por || 'No asignado'}</div>
+                      </div>
+
+                      {item.observaciones && (
+                        <div style={{ fontSize: 11, color: '#475569', marginTop: 4, fontStyle: 'italic' }}>
+                          Nota: {item.observaciones}
+                        </div>
+                      )}
+                    </div>
+                  ))}
+                </div>
+              )}
+            </div>
+
+            <div style={{ padding: '10px 1.5rem', background: '#f8fafc', borderTop: '1px solid #e2e8f0', textAlign: 'right' }}>
+              <button
+                type="button"
+                onClick={() => setModalPerdidas(false)}
+                style={{ padding: '7px 16px', borderRadius: 6, border: '1px solid #cbd5e1', background: '#fff', fontSize: 12, fontWeight: 700, cursor: 'pointer' }}
+              >
+                Cerrar
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* ── MODAL 3: HISTORIAL DETALLADO DE 3 PASOS DE LA RESERVA ── */}
+      {modalHistorialReserva && (
+        <div style={{
+          position: 'fixed',
+          inset: 0,
+          background: 'rgba(15, 23, 42, 0.75)',
+          backdropFilter: 'blur(3px)',
+          display: 'flex',
+          alignItems: 'center',
+          justifyContent: 'center',
+          zIndex: 1000,
+          padding: '1rem'
+        }}>
+          <div style={{
+            background: '#ffffff',
+            borderRadius: 16,
+            width: '100%',
+            maxWidth: 580,
+            maxHeight: '90vh',
+            display: 'flex',
+            flexDirection: 'column',
+            boxShadow: '0 25px 50px -12px rgba(0,0,0,0.25)',
+            overflow: 'hidden'
+          }}>
+            <div style={{ padding: '1.25rem 1.5rem', background: '#0f172a', color: '#ffffff', display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
+              <div>
+                <h3 style={{ margin: 0, fontSize: '1.15rem', fontWeight: 800 }}>
+                  📜 Registro de Procesos: Carga, Entrega y Retiro
+                </h3>
+                <p style={{ margin: '2px 0 0 0', fontSize: 12, color: '#94a3b8' }}>
+                  {modalHistorialReserva.nombre_cliente} (#{modalHistorialReserva.id.slice(0, 8).toUpperCase()})
+                </p>
+              </div>
+              <button
+                onClick={() => setModalHistorialReserva(null)}
+                style={{ background: 'transparent', border: 'none', color: '#ffffff', fontSize: 18, cursor: 'pointer', fontWeight: 800 }}
+              >
+                ✕
+              </button>
+            </div>
+
+            <div style={{ padding: '1.25rem 1.5rem', overflowY: 'auto', flex: 1 }}>
+              {(!modalHistorialReserva.despacho_historial || modalHistorialReserva.despacho_historial.length === 0) ? (
+                <div style={{ textAlign: 'center', padding: '2.5rem 1rem', background: '#f8fafc', borderRadius: 12, color: '#64748b' }}>
+                  <div style={{ fontSize: 28, marginBottom: 6 }}>⏳</div>
+                  <h4 style={{ margin: '0 0 4px 0', fontSize: 14, color: '#334155' }}>Sin pasos confirmados aún</h4>
+                  <p style={{ margin: 0, fontSize: 12 }}>
+                    Los procesos se registrarán automáticamente cuando el repartidor confirme la Carga, la Entrega o el Retiro desde la app.
+                  </p>
+                </div>
+              ) : (
+                <div style={{ display: 'flex', flexDirection: 'column', gap: 12 }}>
+                  {modalHistorialReserva.despacho_historial.map((h, i) => {
+                    const esCarga = h.tipo_proceso === 'carga';
+                    const esEntrega = h.tipo_proceso === 'entrega';
+                    const esRetiro = h.tipo_proceso === 'retiro';
+                    const fechaStr = new Date(h.fecha_hora).toLocaleString('es-PA');
+
+                    return (
+                      <div
+                        key={h.id || i}
+                        style={{
+                          background: '#f8fafc',
+                          border: '1px solid #e2e8f0',
+                          borderRadius: 12,
+                          padding: '12px 14px'
+                        }}
+                      >
+                        <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 4 }}>
+                          <span style={{
+                            padding: '3px 8px',
+                            borderRadius: 6,
+                            fontSize: 11,
+                            fontWeight: 800,
+                            textTransform: 'uppercase',
+                            background: esCarga ? '#fef3c7' : esEntrega ? '#e0f2fe' : '#dcfce7',
+                            color: esCarga ? '#b45309' : esEntrega ? '#0369a1' : '#15803d'
+                          }}>
+                            {esCarga ? '📦 1. CARGA EN BODEGA' : esEntrega ? '🚚 2. ENTREGA EN DESTINO' : '🔄 3. RETIRO / RECOGIDA'}
+                          </span>
+                          <span style={{ fontSize: 11, color: '#64748b', fontWeight: 600 }}>
+                            {fechaStr}
+                          </span>
+                        </div>
+
+                        <div style={{ fontSize: 12.5, fontWeight: 700, color: '#1e293b', marginTop: 4 }}>
+                          Usuario responsable: {h.usuario_nombre || 'Usuario'}
+                        </div>
+
+                        {h.observaciones && (
+                          <div style={{ fontSize: 12, color: '#475569', marginTop: 6, background: '#fff', padding: '6px 8px', borderRadius: 6, border: '1px solid #edf2f7' }}>
+                            Nota: {h.observaciones}
+                          </div>
+                        )}
+
+                        {h.faltantes && Array.isArray(h.faltantes) && h.faltantes.length > 0 && (
+                          <div style={{ marginTop: 8, padding: '8px 10px', background: '#fee2e2', border: '1px solid #fecaca', borderRadius: 6 }}>
+                            <div style={{ fontSize: 11.5, fontWeight: 800, color: '#b91c1c' }}>
+                              ⚠️ REPORTE DE FALTANTES / PÉRDIDAS:
+                            </div>
+                            <ul style={{ margin: '4px 0 0 16px', padding: 0, fontSize: 11.5, color: '#991b1b' }}>
+                              {h.faltantes.map((f, fIdx) => (
+                                <li key={fIdx}>
+                                  {f.nombre}: faltaron {f.faltante || f.cantidad_esperada} unidades
+                                </li>
+                              ))}
+                            </ul>
+                          </div>
+                        )}
+                      </div>
+                    );
+                  })}
+                </div>
+              )}
+            </div>
+
+            <div style={{ padding: '10px 1.5rem', background: '#f8fafc', borderTop: '1px solid #e2e8f0', textAlign: 'right' }}>
+              <button
+                type="button"
+                onClick={() => setModalHistorialReserva(null)}
+                style={{ padding: '7px 16px', borderRadius: 6, border: '1px solid #cbd5e1', background: '#fff', fontSize: 12, fontWeight: 700, cursor: 'pointer' }}
+              >
+                Cerrar
+              </button>
+            </div>
+          </div>
         </div>
       )}
     </div>
