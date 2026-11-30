@@ -517,8 +517,42 @@ export default function DespachoApp() {
           ))}
         </div>
 
+        {/* Barra de Progreso del Turno del Chofer */}
+        <div style={{
+          margin: '10px 14px 4px 14px',
+          padding: '10px 12px',
+          background: '#ffffff',
+          borderRadius: 14,
+          border: '1.5px solid #e2e8f0',
+          boxShadow: '0 2px 5px rgba(0,0,0,0.03)',
+          display: 'flex',
+          justifyContent: 'space-around',
+          alignItems: 'center',
+          fontSize: 12
+        }}>
+          <div style={{ textAlign: 'center', color: contadores.pendientes > 0 ? '#d97706' : '#64748b', fontWeight: contadores.pendientes > 0 ? 800 : 600 }}>
+            <div style={{ fontSize: 16 }}>📦 {contadores.pendientes}</div>
+            <div style={{ fontSize: 10, textTransform: 'uppercase', letterSpacing: '0.03em' }}>Por Cargar</div>
+          </div>
+          <div style={{ width: 1, height: 26, background: '#e2e8f0' }} />
+          <div style={{ textAlign: 'center', color: contadores.cargadas > 0 ? '#0284c7' : '#64748b', fontWeight: contadores.cargadas > 0 ? 800 : 600 }}>
+            <div style={{ fontSize: 16 }}>🚚 {contadores.cargadas}</div>
+            <div style={{ fontSize: 10, textTransform: 'uppercase', letterSpacing: '0.03em' }}>Por Entregar</div>
+          </div>
+          <div style={{ width: 1, height: 26, background: '#e2e8f0' }} />
+          <div style={{ textAlign: 'center', color: contadores.entregadas > 0 ? '#10b981' : '#64748b', fontWeight: contadores.entregadas > 0 ? 800 : 600 }}>
+            <div style={{ fontSize: 16 }}>🔄 {contadores.entregadas}</div>
+            <div style={{ fontSize: 10, textTransform: 'uppercase', letterSpacing: '0.03em' }}>Por Retirar</div>
+          </div>
+          <div style={{ width: 1, height: 26, background: '#e2e8f0' }} />
+          <div style={{ textAlign: 'center', color: contadores.retiradas > 0 ? '#166534' : '#64748b', fontWeight: contadores.retiradas > 0 ? 800 : 600 }}>
+            <div style={{ fontSize: 16 }}>✅ {contadores.retiradas}</div>
+            <div style={{ fontSize: 10, textTransform: 'uppercase', letterSpacing: '0.03em' }}>Finalizadas</div>
+          </div>
+        </div>
+
         {/* Lista de Reservas para Despacho */}
-        <main style={{ padding: '1rem', flex: 1 }}>
+        <main style={{ padding: '10px 14px', flex: 1 }}>
           {loading ? (
             <div style={{ textAlign: 'center', padding: '3rem 1rem', color: '#64748b' }}>
               <div style={{ fontSize: 24, marginBottom: 8 }}>🔄</div>
@@ -538,7 +572,7 @@ export default function DespachoApp() {
             <div style={{ display: 'flex', flexDirection: 'column', gap: 14 }}>
               {reservasFiltradas.map((r, idx) => {
                 const estado = r.estado_despacho || 'pendiente';
-                const badge = getBadgeEstado(estado);
+                const estilo = getEstiloEtapa(estado);
                 const itemsCount = (r.items || []).reduce((acc, it) => acc + (parseInt(it.cantidad, 10) || 1), 0);
                 const telLimpio = (r.telefono_cliente || '').replace(/\D/g, '');
 
@@ -547,22 +581,33 @@ export default function DespachoApp() {
                     key={r.id}
                     style={{
                       background: '#ffffff',
-                      border: '1px solid #e2e8f0',
+                      border: `${estilo.borderWidth} solid ${estilo.borderColor}`,
                       borderRadius: 16,
-                      boxShadow: '0 3px 8px rgba(0,0,0,0.04)',
+                      boxShadow: estilo.boxShadow,
                       padding: '14px',
                       display: 'flex',
                       flexDirection: 'column',
                       gap: 10,
-                      position: 'relative'
+                      position: 'relative',
+                      transition: 'border-color 0.25s ease, box-shadow 0.25s ease'
                     }}
                   >
                     {/* Encabezado de la Tarjeta */}
                     <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', gap: 8 }}>
                       <div>
                         <div style={{ display: 'flex', alignItems: 'center', gap: 6, flexWrap: 'wrap' }}>
-                          <span style={{ fontSize: 11, fontWeight: 800, color: '#64748b' }}>
-                            #{idx + 1} • {r.id.slice(0, 8).toUpperCase()}
+                          <span style={{
+                            fontSize: 11,
+                            fontWeight: 800,
+                            background: estilo.colorPrimario,
+                            color: '#ffffff',
+                            padding: '2px 8px',
+                            borderRadius: 6
+                          }}>
+                            #{idx + 1}
+                          </span>
+                          <span style={{ fontSize: 11, fontWeight: 700, color: '#64748b' }}>
+                            {r.id.slice(0, 8).toUpperCase()}
                           </span>
                           <span style={{
                             fontSize: 10.5,
@@ -598,18 +643,19 @@ export default function DespachoApp() {
                         )}
                       </div>
 
-                      {/* Badge de Estado del Despacho */}
+                      {/* Badge de Estado del Despacho con color de etapa */}
                       <span style={{
-                        padding: '4px 8px',
+                        padding: '4px 10px',
                         borderRadius: 8,
                         fontSize: 11,
-                        fontWeight: 700,
-                        background: badge.bg,
-                        color: badge.color,
-                        border: `1px solid ${badge.border}`,
-                        whiteSpace: 'nowrap'
+                        fontWeight: 800,
+                        background: estilo.badgeBg,
+                        color: estilo.badgeColor,
+                        border: `1px solid ${estilo.badgeBorder}`,
+                        whiteSpace: 'nowrap',
+                        boxShadow: '0 2px 4px rgba(0,0,0,0.06)'
                       }}>
-                        {badge.label}
+                        {estilo.badgeLabel}
                       </span>
                     </div>
 
