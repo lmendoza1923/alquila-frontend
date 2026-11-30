@@ -13,6 +13,30 @@ export default function DespachoAdmin({ isMobile, onAbrirEditarReserva, onRefres
     return `${y}-${m}-${day}`;
   });
   const [tabEstado, setTabEstado] = useState('todas'); // 'todas' | 'pendientes' | 'cargadas' | 'entregadas' | 'retiradas' | 'con_faltantes'
+  const [filtroOperacion, setFiltroOperacion] = useState('todas'); // 'todas' | 'entregas' | 'retiros'
+
+  // Helper para formatear fechas DD/MM/AAAA sin desfase de zona horaria UTC
+  const formatFechaDMY = (f) => {
+    if (!f) return '';
+    const str = typeof f === 'string' ? f.slice(0, 10) : new Date(f).toISOString().slice(0, 10);
+    const parts = str.split('-');
+    if (parts.length === 3) return `${parts[2]}/${parts[1]}/${parts[0]}`;
+    return str;
+  };
+
+  // Helper para clasificar si la reserva es Entrega o Retiro en la fecha consultada
+  const obtenerTipoOperacion = (r, fechaSel) => {
+    const fIni = r.fecha_inicio ? (typeof r.fecha_inicio === 'string' ? r.fecha_inicio.slice(0, 10) : new Date(r.fecha_inicio).toISOString().slice(0, 10)) : '';
+    const fRet = r.fecha_retiro_programada ? r.fecha_retiro_programada.slice(0, 10) : '';
+
+    const esEntrega = fIni === fechaSel;
+    const esRetiro = fRet === fechaSel || (!esEntrega && (r.estado_despacho === 'entregado' || r.estado_despacho === 'retirado' || r.estado_despacho === 'retirado_con_faltantes'));
+
+    if (esEntrega && esRetiro) return 'ambas';
+    if (esEntrega) return 'entrega';
+    if (esRetiro) return 'retiro';
+    return 'entrega'; // Default a entrega si coincide la fecha
+  };
   const [repartidores, setRepartidores] = useState([]);
   const [repartidorFiltro, setRepartidorFiltro] = useState('todos');
 
@@ -208,13 +232,16 @@ export default function DespachoAdmin({ isMobile, onAbrirEditarReserva, onRefres
     setFechaFiltro(d.toISOString().slice(0, 10));
   };
 
-  // Cálculos y Métricas
-  const { filtradas, metricas } = useMemo(() => {
+  // Cálculos, Métricas y Separación de Entregas y Retiros
+  const { filtradas, listaEntregas, listaRetiros, metricas, conteoOperaciones } = useMemo(() => {
     let pendientes = 0;
     let cargadas = 0;
     let entregadas = 0;
     let retiradas = 0;
     let conFaltantes = 0;
+
+    let totalEntregas = 0;
+    let totalRetiros = 0;
 
     entregas.forEach(r => {
       const e = r.estado_despacho || 'pendiente';
@@ -226,9 +253,14 @@ export default function DespachoAdmin({ isMobile, onAbrirEditarReserva, onRefres
       // Verificar si tiene faltantes activos (no resueltos)
       const tieneFaltantesActivos = (r.historial_despacho || []).some(h => Array.isArray(h.faltantes) && h.faltantes.length > 0 && !h.resuelto);
       if (tieneFaltantesActivos) conFaltantes++;
+
+      const tipoOp = obtenerTipoOperacion(r, fechaFiltro);
+      if (tipoOp === 'entrega' || tipoOp === 'ambas') totalEntregas++;
+      if (tipoOp === 'retiro' || tipoOp === 'ambas') totalRetiros++;
     });
 
-    const res = entregas.filter(r => {
+    // 1. Filtrar por estado de despacho
+    const porEstado = entregas.filter(r => {
       const e = r.estado_despacho || 'pendiente';
       const tieneFaltantesActivos = (r.historial_despacho || []).some(h => Array.isArray(h.faltantes) && h.faltantes.length > 0 && !h.resuelto);
 
@@ -240,21 +272,48 @@ export default function DespachoAdmin({ isMobile, onAbrirEditarReserva, onRefres
       return true;
     });
 
-    // Ordenar cronológicamente por hora_entrega
-    res.sort((a, b) => {
-      if (a.hora_entrega && b.hora_entrega) {
-        return a.hora_entrega.localeCompare(b.hora_entrega);
-      }
+    // 2. Separar claramente en Entregas y Retiros
+    const lEntregas = porEstado.filter(r => {
+      const op = obtenerTipoOperacion(r, fechaFiltro);
+      return op === 'entrega' || op === 'ambas';
+    });
+
+    const lRetiros = porEstado.filter(r => {
+      const op = obtenerTipoOperacion(r, fechaFiltro);
+      return op === 'retiro' || (op !== 'entrega' && op !== 'ambas');
+    });
+
+    // Ordenar entregas cronológicamente por hora_entrega
+    lEntregas.sort((a, b) => {
+      if (a.hora_entrega && b.hora_entrega) return a.hora_entrega.localeCompare(b.hora_entrega);
       if (a.hora_entrega) return -1;
       if (b.hora_entrega) return 1;
       return 0;
     });
 
+    // Ordenar retiros cronológicamente por hora_retiro (o hora_entrega)
+    lRetiros.sort((a, b) => {
+      const hA = a.hora_retiro || a.hora_entrega;
+      const hB = b.hora_retiro || b.hora_entrega;
+      if (hA && hB) return hA.localeCompare(hB);
+      if (hA) return -1;
+      if (hB) return 1;
+      return 0;
+    });
+
+    let res = [];
+    if (filtroOperacion === 'entregas') res = lEntregas;
+    else if (filtroOperacion === 'retiros') res = lRetiros;
+    else res = [...lEntregas, ...lRetiros];
+
     return {
       filtradas: res,
-      metricas: { total: entregas.length, pendientes, cargadas, entregadas, retiradas, conFaltantes }
+      listaEntregas: lEntregas,
+      listaRetiros: lRetiros,
+      metricas: { total: entregas.length, pendientes, cargadas, entregadas, retiradas, conFaltantes },
+      conteoOperaciones: { total: entregas.length, entregas: totalEntregas, retiros: totalRetiros }
     };
-  }, [entregas, tabEstado]);
+  }, [entregas, tabEstado, fechaFiltro, filtroOperacion]);
 
   return (
     <div style={{ paddingBottom: '3rem' }}>
@@ -425,6 +484,89 @@ export default function DespachoAdmin({ isMobile, onAbrirEditarReserva, onRefres
         </div>
       </div>
 
+            {/* ── SELECTOR PRINCIPAL: SEPARACIÓN DE ENTREGAS Y RETIROS ── */}
+      <div style={{
+        display: 'flex',
+        flexWrap: 'wrap',
+        alignItems: 'center',
+        justifyContent: 'space-between',
+        background: '#ffffff',
+        borderRadius: 14,
+        padding: '10px 14px',
+        border: '1.5px solid #cbd5e1',
+        marginBottom: '1.25rem',
+        boxShadow: '0 2px 5px rgba(0,0,0,0.03)',
+        gap: 10
+      }}>
+        <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
+          <span style={{ fontSize: 13.5, fontWeight: 800, color: '#1e293b' }}>
+            🎯 Vista de Despacho ({formatFechaDMY(fechaFiltro)}):
+          </span>
+        </div>
+
+        <div style={{ display: 'flex', flexWrap: 'wrap', gap: 8 }}>
+          <button
+            type="button"
+            onClick={() => setFiltroOperacion('todas')}
+            style={{
+              padding: '8px 16px',
+              borderRadius: 8,
+              border: 'none',
+              background: filtroOperacion === 'todas' ? '#1e1b4b' : '#f1f5f9',
+              color: filtroOperacion === 'todas' ? '#ffffff' : '#475569',
+              fontWeight: 800,
+              fontSize: 12.5,
+              cursor: 'pointer',
+              display: 'flex',
+              alignItems: 'center',
+              gap: 6
+            }}
+          >
+            📋 Todas las Reservas ({conteoOperaciones.total})
+          </button>
+
+          <button
+            type="button"
+            onClick={() => setFiltroOperacion('entregas')}
+            style={{
+              padding: '8px 16px',
+              borderRadius: 8,
+              border: filtroOperacion === 'entregas' ? 'none' : '1px solid #7dd3fc',
+              background: filtroOperacion === 'entregas' ? '#0284c7' : '#f0f9ff',
+              color: filtroOperacion === 'entregas' ? '#ffffff' : '#0369a1',
+              fontWeight: 800,
+              fontSize: 12.5,
+              cursor: 'pointer',
+              display: 'flex',
+              alignItems: 'center',
+              gap: 6
+            }}
+          >
+            🚚 Solo Entregas de Hoy ({conteoOperaciones.entregas})
+          </button>
+
+          <button
+            type="button"
+            onClick={() => setFiltroOperacion('retiros')}
+            style={{
+              padding: '8px 16px',
+              borderRadius: 8,
+              border: filtroOperacion === 'retiros' ? 'none' : '1px solid #6ee7b7',
+              background: filtroOperacion === 'retiros' ? '#059669' : '#f0fdf4',
+              color: filtroOperacion === 'retiros' ? '#ffffff' : '#065f46',
+              fontWeight: 800,
+              fontSize: 12.5,
+              cursor: 'pointer',
+              display: 'flex',
+              alignItems: 'center',
+              gap: 6
+            }}
+          >
+            🔄 Solo Retiros de Hoy ({conteoOperaciones.retiros})
+          </button>
+        </div>
+      </div>
+
       {/* ── BARRA DE MÉTRICAS RÁPIDAS (TABS DE ESTADO) ── */}
       <div style={{
         display: 'grid',
@@ -473,31 +615,13 @@ export default function DespachoAdmin({ isMobile, onAbrirEditarReserva, onRefres
         })}
       </div>
 
-      {/* ── LISTADO PRINCIPAL DE RESERVAS DE DESPACHO ── */}
-      {loading ? (
-        <div style={{ textAlign: 'center', padding: '3rem', background: '#fff', borderRadius: 16, color: '#64748b' }}>
-          <div style={{ fontSize: 32, marginBottom: 8 }}>🚚⏳</div>
-          <p style={{ margin: 0, fontWeight: 600 }}>Cargando reservas y estados de despacho...</p>
-        </div>
-      ) : filtradas.length === 0 ? (
-        <div style={{
-          textAlign: 'center',
-          padding: '3.5rem 1.5rem',
-          background: '#ffffff',
-          borderRadius: 16,
-          border: '1px dashed #cbd5e1'
-        }}>
-          <div style={{ fontSize: 36, marginBottom: 8 }}>📭</div>
-          <h3 style={{ margin: '0 0 4px 0', color: '#1e293b', fontSize: 16 }}>
-            No se encontraron reservas para esta fecha
-          </h3>
-          <p style={{ margin: 0, color: '#64748b', fontSize: 13 }}>
-            Cambia la fecha o el filtro de estado arriba para ver otros días.
-          </p>
-        </div>
-      ) : (
-        <div style={{ display: 'flex', flexDirection: 'column', gap: 14 }}>
-          {filtradas.map((r, index) => {
+      {/* Función de renderizado individual de tarjeta de despacho */}
+      {(() => {
+        const renderTarjeta = (r, index) => {
+            const tipoOp = obtenerTipoOperacion(r, fechaFiltro);
+            const esEntrega = tipoOp === 'entrega' || tipoOp === 'ambas';
+            const esRetiro = tipoOp === 'retiro' || (!esEntrega);
+
             const estado = r.estado_despacho || 'pendiente';
             const historial = r.historial_despacho || [];
             
@@ -560,8 +684,35 @@ export default function DespachoAdmin({ isMobile, onAbrirEditarReserva, onRefres
                         <span style={{ fontSize: 11, color: '#64748b', background: '#e2e8f0', padding: '2px 6px', borderRadius: 4, fontWeight: 700 }}>
                           #{r.id.slice(0, 8).toUpperCase()}
                         </span>
+                        {esEntrega ? (
+                          <span style={{
+                            background: '#0284c7',
+                            color: '#ffffff',
+                            borderRadius: 6,
+                            padding: '3px 8px',
+                            fontSize: 11,
+                            fontWeight: 800,
+                            letterSpacing: '0.03em',
+                            textTransform: 'uppercase'
+                          }}>
+                            🚚 Tarea: Entrega de Hoy
+                          </span>
+                        ) : (
+                          <span style={{
+                            background: '#059669',
+                            color: '#ffffff',
+                            borderRadius: 6,
+                            padding: '3px 8px',
+                            fontSize: 11,
+                            fontWeight: 800,
+                            letterSpacing: '0.03em',
+                            textTransform: 'uppercase'
+                          }}>
+                            🔄 Tarea: Retiro de Hoy
+                          </span>
+                        )}
                       </div>
-                      <div style={{ fontSize: 12, color: '#64748b', marginTop: 2, display: 'flex', alignItems: 'center', gap: 6 }}>
+                      <div style={{ fontSize: 12, color: '#64748b', marginTop: 3, display: 'flex', alignItems: 'center', gap: 6 }}>
                         <span>📍 {r.direccion_entrega || 'Sin dirección especificada'}</span>
                         <span>•</span>
                         <span style={{ fontWeight: 600, color: '#475569' }}>{r.provincia || 'Panamá'}</span>
@@ -630,6 +781,58 @@ export default function DespachoAdmin({ isMobile, onAbrirEditarReserva, onRefres
                   </div>
                 </div>
 
+                {/* ── RECUADRO INFORMATIVO DE FECHAS (EVENTO Y RETIRO) ── */}
+                <div style={{
+                  padding: '8px 18px',
+                  background: esRetiro ? '#f0fdf4' : '#f0f9ff',
+                  borderBottom: `1px solid ${esRetiro ? '#bbf7d0' : '#e0f2fe'}`,
+                  display: 'flex',
+                  flexWrap: 'wrap',
+                  alignItems: 'center',
+                  justifyContent: 'space-between',
+                  gap: 10
+                }}>
+                  <div style={{ display: 'flex', flexWrap: 'wrap', alignItems: 'center', gap: 16 }}>
+                    <div style={{ fontSize: 12.5 }}>
+                      📅 <strong>Fecha del Evento:</strong>{' '}
+                      <span style={{
+                        fontWeight: 800,
+                        color: esEntrega ? '#0284c7' : '#1e293b',
+                        background: esEntrega ? '#e0f2fe' : '#ffffff',
+                        border: `1px solid ${esEntrega ? '#7dd3fc' : '#e2e8f0'}`,
+                        padding: '2px 8px',
+                        borderRadius: 6
+                      }}>
+                        {formatFechaDMY(r.fecha_inicio)}
+                        {r.fecha_fin && r.fecha_fin !== r.fecha_inicio ? ` al ${formatFechaDMY(r.fecha_fin)}` : ''}
+                      </span>
+                    </div>
+
+                    <div style={{ fontSize: 12.5 }}>
+                      🔄 <strong>Fecha Programada de Retiro:</strong>{' '}
+                      <span style={{
+                        fontWeight: 800,
+                        color: esRetiro ? '#065f46' : '#475569',
+                        background: esRetiro ? '#d1fae5' : '#ffffff',
+                        border: `1px solid ${esRetiro ? '#6ee7b7' : '#e2e8f0'}`,
+                        padding: '2px 8px',
+                        borderRadius: 6
+                      }}>
+                        {formatFechaDMY(r.fecha_retiro_programada)}
+                      </span>
+                    </div>
+                  </div>
+
+                  <div style={{
+                    fontSize: 11.5,
+                    fontWeight: 800,
+                    color: esRetiro ? '#065f46' : '#0369a1',
+                    textTransform: 'uppercase'
+                  }}>
+                    {esRetiro ? '⚡ Evento fue el día anterior • Toca Retirar hoy' : '⚡ Evento inicia hoy • Toca Entregar hoy'}
+                  </div>
+                </div>
+
                 {/* ── CUERPO DE LA TARJETA: ASIGNACIÓN Y ESTADOS ── */}
                 <div style={{ padding: '16px 18px' }}>
                   <div style={{
@@ -651,12 +854,25 @@ export default function DespachoAdmin({ isMobile, onAbrirEditarReserva, onRefres
 
                       <div style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
                         {/* Repartidor Entrega + Hora Entrega */}
-                        <div>
-                          <div style={{ display: 'flex', justifyContent: 'space-between', marginBottom: 4 }}>
-                            <label style={{ fontSize: 11.5, fontWeight: 700, color: '#0369a1' }}>
-                              🚚 Repartidor de Entrega:
-                            </label>
-                            <label style={{ fontSize: 11.5, fontWeight: 700, color: '#0369a1' }}>
+                        <div style={{
+                          background: esEntrega ? '#f0f9ff' : '#ffffff',
+                          border: esEntrega ? '1.5px solid #0284c7' : '1px solid #e2e8f0',
+                          borderRadius: 10,
+                          padding: '8px 10px',
+                          boxShadow: esEntrega ? '0 2px 6px rgba(2, 132, 199, 0.1)' : 'none'
+                        }}>
+                          <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 4 }}>
+                            <div style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
+                              <label style={{ fontSize: 11.5, fontWeight: 800, color: '#0369a1' }}>
+                                🚚 Repartidor de Entrega:
+                              </label>
+                              {esEntrega && (
+                                <span style={{ fontSize: 9.5, background: '#0284c7', color: '#fff', padding: '1px 6px', borderRadius: 4, fontWeight: 800 }}>
+                                  🎯 ASIGNAR HOY
+                                </span>
+                              )}
+                            </div>
+                            <label style={{ fontSize: 11.5, fontWeight: 800, color: '#0369a1' }}>
                               ⏰ Hora Entrega:
                             </label>
                           </div>
@@ -705,12 +921,25 @@ export default function DespachoAdmin({ isMobile, onAbrirEditarReserva, onRefres
                         </div>
 
                         {/* Repartidor Retiro + Hora Retiro */}
-                        <div>
-                          <div style={{ display: 'flex', justifyContent: 'space-between', marginBottom: 4 }}>
-                            <label style={{ fontSize: 11.5, fontWeight: 700, color: '#059669' }}>
-                              🔄 Repartidor de Retiro (Día siguiente):
-                            </label>
-                            <label style={{ fontSize: 11.5, fontWeight: 700, color: '#059669' }}>
+                        <div style={{
+                          background: esRetiro ? '#f0fdf4' : '#ffffff',
+                          border: esRetiro ? '1.5px solid #10b981' : '1px solid #e2e8f0',
+                          borderRadius: 10,
+                          padding: '8px 10px',
+                          boxShadow: esRetiro ? '0 2px 6px rgba(16, 185, 129, 0.1)' : 'none'
+                        }}>
+                          <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 4 }}>
+                            <div style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
+                              <label style={{ fontSize: 11.5, fontWeight: 800, color: '#059669' }}>
+                                🔄 Repartidor de Retiro:
+                              </label>
+                              {esRetiro && (
+                                <span style={{ fontSize: 9.5, background: '#10b981', color: '#fff', padding: '1px 6px', borderRadius: 4, fontWeight: 800 }}>
+                                  🎯 ASIGNAR HOY
+                                </span>
+                              )}
+                            </div>
+                            <label style={{ fontSize: 11.5, fontWeight: 800, color: '#059669' }}>
                               ⏰ Hora Retiro:
                             </label>
                           </div>
@@ -1021,13 +1250,154 @@ export default function DespachoAdmin({ isMobile, onAbrirEditarReserva, onRefres
                         );
                       })}
                     </div>
+
                   )}
                 </div>
               </div>
             );
-          })}
-        </div>
-      )}
+          };
+
+          return (
+            <div>
+              {loading ? (
+                <div style={{ textAlign: 'center', padding: '3rem', background: '#fff', borderRadius: 16, color: '#64748b' }}>
+                  <div style={{ fontSize: 32, marginBottom: 8 }}>🚚⏳</div>
+                  <p style={{ margin: 0, fontWeight: 600 }}>Cargando reservas y estados de despacho...</p>
+                </div>
+              ) : filtradas.length === 0 ? (
+                <div style={{
+                  textAlign: 'center',
+                  padding: '3.5rem 1.5rem',
+                  background: '#ffffff',
+                  borderRadius: 16,
+                  border: '1px dashed #cbd5e1'
+                }}>
+                  <div style={{ fontSize: 36, marginBottom: 8 }}>📭</div>
+                  <h3 style={{ margin: '0 0 4px 0', color: '#1e293b', fontSize: 16 }}>
+                    No se encontraron reservas para esta fecha
+                  </h3>
+                  <p style={{ margin: 0, color: '#64748b', fontSize: 13 }}>
+                    Cambia la fecha o el filtro de estado arriba para ver otros días.
+                  </p>
+                </div>
+              ) : (
+                <div style={{ display: 'flex', flexDirection: 'column', gap: 20 }}>
+                  {/* ── SECCIÓN 1: ENTREGAS DEL DÍA ── */}
+                  {(filtroOperacion === 'todas' || filtroOperacion === 'entregas') && (
+                    <div>
+                      <div style={{
+                        display: 'flex',
+                        alignItems: 'center',
+                        justifyContent: 'space-between',
+                        padding: '12px 16px',
+                        background: '#e0f2fe',
+                        border: '1.5px solid #7dd3fc',
+                        borderRadius: 12,
+                        marginBottom: 12
+                      }}>
+                        <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
+                          <span style={{ fontSize: 24 }}>🚚</span>
+                          <div>
+                            <div style={{ fontWeight: 800, fontSize: 14, color: '#0369a1', textTransform: 'uppercase', letterSpacing: '0.03em' }}>
+                              Entregas Programadas para el {formatFechaDMY(fechaFiltro)} ({listaEntregas.length})
+                            </div>
+                            <div style={{ fontSize: 11.5, color: '#0c4a6e' }}>
+                              Reservas cuyo evento inicia hoy: Mobiliario que debe cargarse y entregarse al cliente.
+                            </div>
+                          </div>
+                        </div>
+                        <span style={{
+                          background: '#0284c7',
+                          color: '#ffffff',
+                          fontWeight: 800,
+                          fontSize: 12,
+                          padding: '4px 10px',
+                          borderRadius: 999
+                        }}>
+                          {listaEntregas.length} {listaEntregas.length === 1 ? 'entrega' : 'entregas'}
+                        </span>
+                      </div>
+
+                      {listaEntregas.length === 0 ? (
+                        <div style={{
+                          padding: '1.5rem',
+                          background: '#ffffff',
+                          borderRadius: 12,
+                          border: '1px dashed #cbd5e1',
+                          textAlign: 'center',
+                          color: '#64748b',
+                          fontSize: 13
+                        }}>
+                          No hay entregas programadas para esta fecha.
+                        </div>
+                      ) : (
+                        <div style={{ display: 'flex', flexDirection: 'column', gap: 14 }}>
+                          {listaEntregas.map((r, idx) => renderTarjeta(r, idx))}
+                        </div>
+                      )}
+                    </div>
+                  )}
+
+                  {/* ── SECCIÓN 2: RETIROS DEL DÍA ── */}
+                  {(filtroOperacion === 'todas' || filtroOperacion === 'retiros') && (
+                    <div style={{ marginTop: filtroOperacion === 'todas' ? 10 : 0 }}>
+                      <div style={{
+                        display: 'flex',
+                        alignItems: 'center',
+                        justifyContent: 'space-between',
+                        padding: '12px 16px',
+                        background: '#d1fae5',
+                        border: '1.5px solid #6ee7b7',
+                        borderRadius: 12,
+                        marginBottom: 12
+                      }}>
+                        <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
+                          <span style={{ fontSize: 24 }}>🔄</span>
+                          <div>
+                            <div style={{ fontWeight: 800, fontSize: 14, color: '#065f46', textTransform: 'uppercase', letterSpacing: '0.03em' }}>
+                              Retiros Programados para el {formatFechaDMY(fechaFiltro)} ({listaRetiros.length})
+                            </div>
+                            <div style={{ fontSize: 11.5, color: '#064e3b' }}>
+                              Reservas del día anterior o eventos concluidos: Mobiliario que debe recogerse y regresar a bodega.
+                            </div>
+                          </div>
+                        </div>
+                        <span style={{
+                          background: '#059669',
+                          color: '#ffffff',
+                          fontWeight: 800,
+                          fontSize: 12,
+                          padding: '4px 10px',
+                          borderRadius: 999
+                        }}>
+                          {listaRetiros.length} {listaRetiros.length === 1 ? 'retiro' : 'retiros'}
+                        </span>
+                      </div>
+
+                      {listaRetiros.length === 0 ? (
+                        <div style={{
+                          padding: '1.5rem',
+                          background: '#ffffff',
+                          borderRadius: 12,
+                          border: '1px dashed #cbd5e1',
+                          textAlign: 'center',
+                          color: '#64748b',
+                          fontSize: 13
+                        }}>
+                          No hay retiros programados para esta fecha.
+                        </div>
+                      ) : (
+                        <div style={{ display: 'flex', flexDirection: 'column', gap: 14 }}>
+                          {listaRetiros.map((r, idx) => renderTarjeta(r, idx))}
+                        </div>
+                      )}
+                    </div>
+                  )}
+                </div>
+              )}
+            </div>
+          );
+        })()}
 
       {/* ── MODAL 1: GESTIONAR REPARTIDORES (CREAR Y EDITAR CON USUARIO Y CONTRASEÑA) ── */}
       {modalRepartidores && (

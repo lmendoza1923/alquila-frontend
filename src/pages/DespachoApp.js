@@ -628,6 +628,47 @@ export default function DespachoApp() {
                       )}
                     </div>
 
+                    {/* Recuadro de Fechas del Evento y Retiro para el Chofer */}
+                    {(() => {
+                      const fIni = r.fecha_inicio ? (typeof r.fecha_inicio === 'string' ? r.fecha_inicio.slice(0, 10) : new Date(r.fecha_inicio).toISOString().slice(0, 10)) : '';
+                      const fRet = r.fecha_retiro_programada ? r.fecha_retiro_programada.slice(0, 10) : '';
+                      const esRetiro = r.tarea_del_dia === 'retiro' || (r.estado_despacho === 'entregado' && fIni !== fechaFiltro) || fRet === fechaFiltro;
+
+                      const fmtDate = (d) => {
+                        if (!d) return '';
+                        const p = (typeof d === 'string' ? d.slice(0, 10) : new Date(d).toISOString().slice(0, 10)).split('-');
+                        return p.length === 3 ? `${p[2]}/${p[1]}/${p[0]}` : d;
+                      };
+
+                      return (
+                        <div style={{
+                          background: esRetiro ? '#f0fdf4' : '#f0f9ff',
+                          border: `1px solid ${esRetiro ? '#86efac' : '#bae6fd'}`,
+                          borderRadius: 8,
+                          padding: '6px 10px',
+                          fontSize: 11.5,
+                          display: 'flex',
+                          flexWrap: 'wrap',
+                          alignItems: 'center',
+                          justifyContent: 'space-between',
+                          gap: 6
+                        }}>
+                          <div style={{ display: 'flex', flexWrap: 'wrap', gap: 10 }}>
+                            <span>📅 <strong>Evento:</strong> {fmtDate(r.fecha_inicio)}</span>
+                            <span>🔄 <strong>Retiro:</strong> {fmtDate(r.fecha_retiro_programada)}</span>
+                          </div>
+                          <span style={{
+                            fontWeight: 800,
+                            fontSize: 10.5,
+                            color: esRetiro ? '#065f46' : '#0369a1',
+                            textTransform: 'uppercase'
+                          }}>
+                            {esRetiro ? '⚡ Retiro de Hoy' : '⚡ Entrega de Hoy'}
+                          </span>
+                        </div>
+                      );
+                    })()}
+
                     {/* Fechas de Entrega y Retiro (Siempre al día siguiente) */}
                     <div style={{
                       background: '#f1f5f9',
