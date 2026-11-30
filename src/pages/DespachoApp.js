@@ -234,7 +234,93 @@ export default function DespachoApp() {
     }
   };
 
-  // Filtrado de reservas según pestaña y ordenamiento cronológico por hora_entrega
+  // Prioridad numérica de etapa para el ciclo dinámico del repartidor:
+  // 1. Carga (pendiente) -> 2. Entrega (cargado) -> 3. Retiro (entregado) -> 4. Finalizado (retirado)
+  const getPrioridadEtapa = (estado) => {
+    switch (estado) {
+      case 'pendiente': return 1;
+      case 'cargado': return 2;
+      case 'entregado': return 3;
+      case 'retirado':
+      case 'retirado_con_faltantes':
+      default:
+        return 4;
+    }
+  };
+
+  // Estilo visual sincronizado con el botón de la etapa activa
+  const getEstiloEtapa = (estado) => {
+    switch (estado) {
+      case 'cargado':
+        return {
+          etapaNumero: 2,
+          etapaNombre: 'Entrega',
+          colorPrimario: '#0284c7',
+          borderColor: '#0284c7',
+          borderWidth: '2.5px',
+          boxShadow: '0 4px 14px rgba(2, 132, 199, 0.16)',
+          badgeLabel: '🚚 Por Entregar',
+          badgeBg: '#e0f2fe',
+          badgeColor: '#0369a1',
+          badgeBorder: '#bae6fd'
+        };
+      case 'entregado':
+        return {
+          etapaNumero: 3,
+          etapaNombre: 'Retiro',
+          colorPrimario: '#10b981',
+          borderColor: '#10b981',
+          borderWidth: '2.5px',
+          boxShadow: '0 4px 14px rgba(16, 185, 129, 0.16)',
+          badgeLabel: '🔄 Por Retirar',
+          badgeBg: '#dcfce7',
+          badgeColor: '#15803d',
+          badgeBorder: '#bbf7d0'
+        };
+      case 'retirado':
+        return {
+          etapaNumero: 4,
+          etapaNombre: 'Finalizado',
+          colorPrimario: '#64748b',
+          borderColor: '#cbd5e1',
+          borderWidth: '1.5px',
+          boxShadow: '0 2px 6px rgba(0,0,0,0.03)',
+          badgeLabel: '✅ Retirado Completo',
+          badgeBg: '#f1f5f9',
+          badgeColor: '#334155',
+          badgeBorder: '#cbd5e1'
+        };
+      case 'retirado_con_faltantes':
+        return {
+          etapaNumero: 4,
+          etapaNombre: 'Faltantes',
+          colorPrimario: '#ef4444',
+          borderColor: '#fca5a5',
+          borderWidth: '2px',
+          boxShadow: '0 2px 6px rgba(239, 68, 68, 0.08)',
+          badgeLabel: '⚠️ Con Faltantes',
+          badgeBg: '#fee2e2',
+          badgeColor: '#b91c1c',
+          badgeBorder: '#fecaca'
+        };
+      case 'pendiente':
+      default:
+        return {
+          etapaNumero: 1,
+          etapaNombre: 'Carga',
+          colorPrimario: '#f59e0b',
+          borderColor: '#f59e0b',
+          borderWidth: '2.5px',
+          boxShadow: '0 4px 14px rgba(245, 158, 11, 0.16)',
+          badgeLabel: '📦 Por Cargar',
+          badgeBg: '#fef3c7',
+          badgeColor: '#b45309',
+          badgeBorder: '#fde68a'
+        };
+    }
+  };
+
+  // Filtrado de reservas según pestaña y ordenamiento dinámico por ciclo de etapa y hora
   const reservasFiltradas = useMemo(() => {
     const list = entregas.filter(r => {
       const estado = r.estado_despacho || 'pendiente';
@@ -247,11 +333,19 @@ export default function DespachoApp() {
     });
 
     list.sort((a, b) => {
-      if (a.hora_entrega && b.hora_entrega) {
-        return a.hora_entrega.localeCompare(b.hora_entrega);
+      const prioA = getPrioridadEtapa(a.estado_despacho || 'pendiente');
+      const prioB = getPrioridadEtapa(b.estado_despacho || 'pendiente');
+      if (prioA !== prioB) {
+        return prioA - prioB;
       }
-      if (a.hora_entrega) return -1;
-      if (b.hora_entrega) return 1;
+      // Dentro de la misma etapa, ordenar por hora programada
+      const horaA = prioA === 3 ? (a.hora_retiro || a.hora_entrega || '') : (a.hora_entrega || '');
+      const horaB = prioB === 3 ? (b.hora_retiro || b.hora_entrega || '') : (b.hora_entrega || '');
+      if (horaA && horaB) {
+        return horaA.localeCompare(horaB);
+      }
+      if (horaA) return -1;
+      if (horaB) return 1;
       return 0;
     });
 
