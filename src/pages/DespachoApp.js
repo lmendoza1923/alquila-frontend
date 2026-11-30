@@ -154,16 +154,11 @@ export default function DespachoApp() {
     }
   };
 
-  // Alternar un ítem del checklist
+  // Alternar un ítem del checklist (verificación manual requerida ítem por ítem)
   const toggleCheckItem = (id) => {
     setItemsChecklist(prev => prev.map(it => 
       it.id === id ? { ...it, verificado: !it.verificado } : it
     ));
-  };
-
-  // Marcar todos o desmarcar todos
-  const marcarTodos = (val) => {
-    setItemsChecklist(prev => prev.map(it => ({ ...it, verificado: val })));
   };
 
   // Confirmar el paso con validación estricta
@@ -1145,39 +1140,19 @@ export default function DespachoApp() {
               <div style={{ fontSize: 12, color: '#334155', fontWeight: 600 }}>
                 {itemsChecklist.filter(it => it.verificado).length} de {itemsChecklist.length} artículos con gancho
               </div>
-              <div style={{ display: 'flex', gap: 6 }}>
-                <button
-                  type="button"
-                  onClick={() => marcarTodos(true)}
-                  style={{
-                    padding: '4px 8px',
-                    borderRadius: 6,
-                    border: '1px solid #cbd5e1',
-                    background: '#fff',
-                    fontSize: 11,
-                    fontWeight: 700,
-                    color: '#0284c7',
-                    cursor: 'pointer'
-                  }}
-                >
-                  ✓ Marcar Todos
-                </button>
-                <button
-                  type="button"
-                  onClick={() => marcarTodos(false)}
-                  style={{
-                    padding: '4px 8px',
-                    borderRadius: 6,
-                    border: '1px solid #cbd5e1',
-                    background: '#fff',
-                    fontSize: 11,
-                    fontWeight: 700,
-                    color: '#64748b',
-                    cursor: 'pointer'
-                  }}
-                >
-                  Desmarcar
-                </button>
+              <div style={{
+                fontSize: 11,
+                fontWeight: 700,
+                color: '#475569',
+                background: '#f1f5f9',
+                padding: '4px 8px',
+                borderRadius: 6,
+                border: '1px solid #cbd5e1',
+                display: 'flex',
+                alignItems: 'center',
+                gap: 4
+              }}>
+                <span>✍️</span> Verificación manual ítem por ítem
               </div>
             </div>
 
